@@ -535,43 +535,26 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
         className="w-full max-w-2xl max-h-[94vh] bg-[#FFFBF7] rounded-t-3xl sm:rounded-3xl shadow-2xl border-2 border-[#FFE5EC] flex flex-col overflow-hidden animate-pop"
       >
         {/* ヘッダー */}
-        <div className="bg-white px-3.5 py-2.5 border-b border-[#FFE5EC] flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-[#FF8FAB] to-[#B388EB] flex items-center justify-center text-white shadow-xs shrink-0">
-              <CheckSquare className="w-4 h-4" />
+        <div className="bg-white px-3 py-2.5 border-b border-[#FFE5EC] flex items-center justify-between gap-1.5">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <div className="w-6 h-6 rounded-full bg-gradient-to-tr from-[#FF8FAB] to-[#B388EB] flex items-center justify-center text-white shadow-xs shrink-0">
+              <CheckSquare className="w-3.5 h-3.5" />
             </div>
-            <div className="min-w-0">
-              <h2 className="text-sm sm:text-base font-black text-stone-800 flex items-center gap-1.5 flex-wrap">
-                <span className="truncate">{myPartner.avatar}{myPartner.name}の個人タスク</span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-purple-600 text-white font-black flex items-center gap-0.5 shrink-0">
-                  <Lock className="w-2.5 h-2.5" />
-                  <span>自分専用</span>
-                </span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-700 font-extrabold shrink-0">
-                  残 {allTasks.filter((t) => !t.isCompleted).length}件
-                </span>
-              </h2>
-            </div>
+            <h2 className="text-xs sm:text-base font-black text-stone-800 flex items-center gap-1 min-w-0">
+              <span className="truncate">{myPartner.avatar}{myPartner.name}のタスク</span>
+              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-700 font-extrabold whitespace-nowrap shrink-0">
+                残 {allTasks.filter((t) => !t.isCompleted).length}件
+              </span>
+            </h2>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {onOpenShoppingList && (
-              <button
-                type="button"
-                onClick={onOpenShoppingList}
-                className="px-2.5 py-2 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-black text-xs flex items-center gap-1 shrink-0 active:scale-95 transition-all shadow-xs"
-                title="ふたりの買い物リストを開く"
-              >
-                <ShoppingCart className="w-3.5 h-3.5" />
-                <span>🛒 買い物</span>
-              </button>
-            )}
+          <div className="flex items-center gap-1 shrink-0">
             {onSyncGoogleTasks && (
               <button
                 type="button"
                 onClick={onSyncGoogleTasks}
                 disabled={isSyncing}
-                className="p-2 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 font-black flex items-center justify-center shrink-0 active:scale-95 disabled:opacity-60 transition-all"
+                className="p-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 font-black flex items-center justify-center shrink-0 active:scale-95 disabled:opacity-60 transition-all"
                 title="Googleタスクと双方向同期"
               >
                 <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
@@ -586,15 +569,15 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
                   if (inputEl) inputEl.focus();
                 }, 0);
               }}
-              className="px-3 py-1.5 rounded-2xl bg-gradient-to-r from-[#FF6B8B] to-[#9B5DE5] text-white text-xs font-black flex items-center gap-1 whitespace-nowrap shadow-sm hover:opacity-95 active:scale-95 transition-all"
+              className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-[#FF6B8B] to-[#9B5DE5] text-white text-xs font-black flex items-center gap-0.5 whitespace-nowrap shadow-sm hover:opacity-95 active:scale-95 transition-all"
             >
-              <Plus className="w-4 h-4 stroke-[2.75] shrink-0" />
+              <Plus className="w-3.5 h-3.5 stroke-[2.75] shrink-0" />
               <span>タスク追加</span>
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="px-2.5 py-1.5 rounded-2xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-black flex items-center justify-center shrink-0 active:scale-95"
+              className="p-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-black flex items-center justify-center shrink-0 active:scale-95"
               title="最小化・閉じる"
             >
               <ChevronDown className="w-5 h-5 stroke-[2.75]" />
@@ -602,32 +585,32 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
           </div>
         </div>
 
-        {/* タブ切り替えバー（個人カレンダー / タスク一覧 の2タブで見やすくスッキリ） */}
-        <div className="bg-[#FFF0F5]/80 px-3 py-1.5 border-b border-[#FFE5EC] flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1 bg-white p-0.5 rounded-xl border border-stone-200 shadow-2xs">
+        {/* タブ切り替えバー（カレンダー / タスク一覧 の2タブで見やすくスッキリ） */}
+        <div className="bg-[#FFF0F5]/80 px-2.5 py-1.5 border-b border-[#FFE5EC] flex items-center justify-between gap-1.5">
+          <div className="flex items-center gap-1 bg-white p-0.5 rounded-xl border border-stone-200 shadow-2xs min-w-0">
             <button
               type="button"
               onClick={() => setActiveTab('calendar')}
-              className={`px-3 py-1 rounded-lg text-xs font-black flex items-center gap-1 whitespace-nowrap transition-all ${
+              className={`px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-black flex items-center gap-1 whitespace-nowrap transition-all ${
                 activeTab === 'calendar'
                   ? 'bg-gradient-to-r from-[#FF8FAB] to-[#B388EB] text-white shadow-xs'
                   : 'text-stone-600 hover:bg-stone-50'
               }`}
             >
               <CalendarIcon className="w-3.5 h-3.5 shrink-0" />
-              <span>個人カレンダー</span>
+              <span>カレンダー</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('list')}
-              className={`px-3 py-1 rounded-lg text-xs font-black flex items-center gap-1 whitespace-nowrap transition-all ${
+              className={`px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-black flex items-center gap-1 whitespace-nowrap transition-all ${
                 activeTab === 'list'
                   ? 'bg-gradient-to-r from-[#FF8FAB] to-[#B388EB] text-white shadow-xs'
                   : 'text-stone-600 hover:bg-stone-50'
               }`}
             >
               <ListTodo className="w-3.5 h-3.5 shrink-0" />
-              <span>タスク一覧 ({allTasks.filter((t) => !t.isCompleted).length})</span>
+              <span>一覧 ({allTasks.filter((t) => !t.isCompleted).length})</span>
             </button>
           </div>
 
@@ -824,12 +807,12 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
-                <div className="text-xs sm:text-sm font-black text-stone-800 flex items-center gap-2">
-                  <span>
-                    {calYear}年 {calMonth}月
+                <div className="text-xs sm:text-sm font-black text-stone-800 flex items-center gap-1.5 min-w-0">
+                  <span className="whitespace-nowrap">
+                    {calYear}年{calMonth}月
                   </span>
-                  <span className="text-[10px] font-bold text-stone-400">
-                    （日付タップでその日のタスク表示・追加）
+                  <span className="text-[10px] font-bold text-stone-400 truncate">
+                    （日付タップで表示・追加）
                   </span>
                 </div>
                 <button

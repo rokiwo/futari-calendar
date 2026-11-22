@@ -314,42 +314,31 @@ export const ShoppingListModal: React.FC<ShoppingListModalProps> = ({
     <div className="fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-in">
       <div className="bg-[#FFFBF7] w-full max-w-xl rounded-t-3xl sm:rounded-3xl shadow-2xl border-2 border-emerald-300 max-h-[92vh] flex flex-col overflow-hidden">
         {/* ヘッダー */}
-        <div className="px-4 py-3 bg-gradient-to-r from-emerald-500 to-[#34D399] text-white flex items-center justify-between gap-2 shrink-0">
+        <div className="px-3.5 py-2.5 bg-gradient-to-r from-emerald-500 to-[#34D399] text-white flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <ShoppingCart className="w-5 h-5 shrink-0" />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <h2 className="text-sm sm:text-base font-black truncate">
-                  🛒 ふたりの買い物・ほしい物リスト
+                <h2 className="text-xs sm:text-base font-black truncate">
+                  🛒 買い物・ほしい物リスト
                 </h2>
-                <span className="px-2 py-0.5 rounded-full bg-white/25 text-white font-black text-[11px] shrink-0">
-                  残り { shoppingItems.filter((i) => !i.isCompleted).length }件
+                <span className="px-2 py-0.5 rounded-full bg-white/25 text-white font-black text-[10px] whitespace-nowrap shrink-0">
+                  残り {shoppingItems.filter((i) => !i.isCompleted).length}件
                 </span>
               </div>
               <p className="text-[10px] text-emerald-50 truncate">
-                2人で共有 ＆ スマホのGemini・Google ToDoリストと自動連携✨
+                2人で共有 ＆ Gemini・Google ToDoと自動連携✨
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {onOpenTaskManager && (
-              <button
-                type="button"
-                onClick={onOpenTaskManager}
-                className="px-2.5 py-1.5 rounded-xl bg-white/20 hover:bg-white/30 text-white font-extrabold text-[11px] flex items-center gap-1 transition-colors"
-                title="個人タスクカレンダーへ切り替え"
-              >
-                <CheckSquare className="w-3.5 h-3.5" />
-                <span>タスクへ</span>
-              </button>
-            )}
+          <div className="flex items-center gap-1 shrink-0">
             {onSyncGoogleTasks && (
               <button
                 type="button"
                 onClick={onSyncGoogleTasks}
                 disabled={isSyncing}
-                className="p-2 rounded-xl bg-white/20 hover:bg-white/30 text-white transition-colors"
+                className="p-1.5 rounded-xl bg-white/20 hover:bg-white/30 text-white transition-colors"
                 title="Google ToDoリストと今すぐ同期"
               >
                 <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
@@ -358,7 +347,7 @@ export const ShoppingListModal: React.FC<ShoppingListModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="p-2 rounded-xl bg-white/20 hover:bg-white/30 text-white transition-colors"
+              className="p-1.5 rounded-xl bg-white/20 hover:bg-white/30 text-white transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
