@@ -1891,11 +1891,16 @@ export async function syncWithGoogleCalendar(
             const pushedMemo = isShop
               ? [baseMemo, SHOPPING_MEMO_TAG].filter(Boolean).join('\n')
               : baseMemo || undefined;
+            const pushedDate = isShop
+              ? ev.shoppingHasDate
+                ? ev.date
+                : undefined
+              : ev.date;
             return {
               id: ev.id,
               googleTaskId: ev.googleTaskId,
               googleTaskListId: ev.googleTaskListId,
-              date: ev.date,
+              date: pushedDate,
               title: pushedTitle,
               memo: pushedMemo,
               isCompleted: Boolean(ev.isCompleted),
@@ -2560,11 +2565,22 @@ export async function syncWithGoogleCalendar(
           const remTimeMs = Date.parse(remTask.updatedAt || '') || 0;
           const locTimeMs = Date.parse(matchedLocal.updatedAt || '') || 0;
           const nextTaskDate = remTask.date || matchedLocal.date;
+          const nextShoppingHasDate = isShoppingTask
+            ? Boolean(remTask.date)
+            : matchedLocal.shoppingHasDate;
+          const prevEffectiveDate = isShoppingTask
+            ? matchedLocal.shoppingHasDate
+              ? matchedLocal.date
+              : ''
+            : matchedLocal.date;
+          const remEffectiveDate = isShoppingTask
+            ? remTask.date || ''
+            : nextTaskDate;
 
           const hasTaskDiff =
             matchedLocal.title !== cleanTaskTitle ||
             Boolean(matchedLocal.isCompleted) !== nextTaskCompleted ||
-            matchedLocal.date !== nextTaskDate ||
+            prevEffectiveDate !== remEffectiveDate ||
             (matchedLocal.memo || '') !== (cleanTaskMemo || '');
 
           const wasPushedNow = pushedTaskIdsNow.has(matchedLocal.id);
@@ -2581,7 +2597,12 @@ export async function syncWithGoogleCalendar(
               isCompleted: nextTaskCompleted,
               memo: cleanTaskMemo,
               ...(isShoppingTask
-                ? { isShoppingItem: true, categoryId: 'shared', privateFor: undefined }
+                ? {
+                    isShoppingItem: true,
+                    shoppingHasDate: nextShoppingHasDate,
+                    categoryId: 'shared',
+                    privateFor: undefined,
+                  }
                 : {}),
               googleTaskSynced: true,
               googleTaskId: remTask.googleTaskId,
@@ -2618,7 +2639,9 @@ export async function syncWithGoogleCalendar(
             isAllDay: true,
             memo: cleanTaskMemo,
             isTask: true,
-            ...(isShoppingTask ? { isShoppingItem: true } : {}),
+            ...(isShoppingTask
+              ? { isShoppingItem: true, shoppingHasDate: Boolean(remTask.date) }
+              : {}),
             isCompleted: nextTaskCompleted,
             notifyTarget: isShoppingTask ? 'both' : target.defaultCreator,
             privateFor: isShoppingTask ? undefined : target.defaultCreator,
