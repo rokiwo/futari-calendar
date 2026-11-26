@@ -49,25 +49,57 @@ export const WelcomeImageModal: React.FC<WelcomeImageModalProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [dontShowToday, setDontShowToday] = useState(false);
 
-  // 📸 表示中の写真を内部stateで強固に保護（親の同期や再レンダリングで写真が一瞬消えるのを100%防止）
-  const [displayPhotoUrl, setDisplayPhotoUrl] = useState<string>(() => config.dataUrl || '');
+  // 📸 複数のお気に入り写真リストを保持し、起動のたびにランダムで1枚を表示する
+  const initialPhotos = useMemo(() => {
+    if (config.photos && config.photos.length > 0) return config.photos.filter(Boolean);
+    return config.dataUrl ? [config.dataUrl] : [];
+  }, [config.dataUrl, config.photos]);
+
+  const [photoPool, setPhotoPool] = useState<string[]>(initialPhotos);
+  const [photoIndex, setPhotoIndex] = useState<number>(() =>
+    initialPhotos.length > 1 ? Math.floor(Math.random() * initialPhotos.length) : 0
+  );
 
   React.useEffect(() => {
     let cancelled = false;
-    if (config.dataUrl) {
-      setDisplayPhotoUrl(config.dataUrl);
+    if (initialPhotos.length > 0) {
+      setPhotoPool(initialPhotos);
+      setPhotoIndex((prev) => (prev < initialPhotos.length ? prev : 0));
     } else {
-      // 専用ストレージから直接安全に補完復元
       loadDedicatedWelcomePhoto().then((saved) => {
-        if (!cancelled && saved?.dataUrl) {
-          setDisplayPhotoUrl(saved.dataUrl);
+        if (cancelled || !saved) return;
+        const loadedList =
+          saved.photos && saved.photos.length > 0
+            ? saved.photos.filter(Boolean)
+            : saved.dataUrl
+            ? [saved.dataUrl]
+            : [];
+        if (loadedList.length > 0) {
+          setPhotoPool(loadedList);
+          setPhotoIndex(
+            loadedList.length > 1 ? Math.floor(Math.random() * loadedList.length) : 0
+          );
         }
       });
     }
     return () => {
       cancelled = true;
     };
-  }, [config.dataUrl]);
+  }, [initialPhotos]);
+
+  const displayPhotoUrl = photoPool[photoIndex] || photoPool[0] || '';
+
+  const handleShufflePhoto = () => {
+    if (photoPool.length <= 1) return;
+    let nextIdx = photoIndex;
+    for (let i = 0; i < 6 && nextIdx === photoIndex; i++) {
+      nextIdx = Math.floor(Math.random() * photoPool.length);
+    }
+    if (nextIdx === photoIndex) {
+      nextIdx = (photoIndex + 1) % photoPool.length;
+    }
+    setPhotoIndex(nextIdx);
+  };
 
   const today = new Date();
   const year = today.getFullYear();
@@ -267,6 +299,19 @@ export const WelcomeImageModal: React.FC<WelcomeImageModalProps> = ({
                 className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-102 cursor-pointer"
                 onClick={() => setIsFullscreen(true)}
               />
+              {photoPool.length > 1 && (
+                <button
+                  type="button"
+                  onClick={handleShufflePhoto}
+                  className="absolute bottom-2 left-2 px-2.5 py-1 rounded-xl bg-black/60 hover:bg-black/80 text-white text-[11px] font-black flex items-center gap-1 backdrop-blur-xs shadow-md active:scale-95"
+                  title="登録した写真から別の写真をランダム表示"
+                >
+                  <span>🎲</span>
+                  <span>
+                    別の写真 ({photoIndex + 1}/{photoPool.length})
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setIsFullscreen(true)}
@@ -369,7 +414,7 @@ export const WelcomeImageModal: React.FC<WelcomeImageModalProps> = ({
                   </span>
                 </span>
                 {onToggleTaskComplete && (todayPersonalTasks.length > 0 || todayShoppingTasks.length > 0) && (
-                  <span className="text-[10px] font-bold text-stone-400">タップで完了✓</span>
+                  <span className="text-[10px] font-bold text-stone-400">左の□タップで完了✓</span>
                 )}
               </div>
 
@@ -387,13 +432,19 @@ export const WelcomeImageModal: React.FC<WelcomeImageModalProps> = ({
                         <span>自分のタスク（非共有・{todayPersonalTasks.length}件）</span>
                       </div>
                       {todayPersonalTasks.map((t) => (
-                        <button
+                        <div
                           key={t.id}
-                          type="button"
-                          onClick={() => onToggleTaskComplete && onToggleTaskComplete(t.id)}
-                          className="w-full text-left flex items-center gap-2 px-2 py-1.5 rounded-xl bg-white border border-purple-200/70 hover:border-purple-400 transition-all"
+                          className="w-full text-left flex items-center gap-2 px-2 py-1.5 rounded-xl bg-white border border-purple-200/70"
                         >
-                          <Square className="w-4 h-4 text-purple-500 shrink-0" />
+                          <button
+                            type="button"
+                            onClick={() => onToggleTaskComplete && onToggleTaskComplete(t.id)}
+                            className="p-1 -m-1 rounded-lg hover:bg-purple-50 active:scale-90 transition-all shrink-0"
+                            title="完了にする"
+                            aria-label="完了にする"
+                          >
+                            <Square className="w-4 h-4 text-purple-500" />
+                          </button>
                           <span className="font-extrabold text-xs text-stone-800 truncate flex-1">
                             {t.title}
                           </span>
@@ -402,7 +453,7 @@ export const WelcomeImageModal: React.FC<WelcomeImageModalProps> = ({
                               繰越
                             </span>
                           )}
-                        </button>
+                        </div>
                       ))}
                     </div>
                   )}
@@ -415,13 +466,19 @@ export const WelcomeImageModal: React.FC<WelcomeImageModalProps> = ({
                         <span>🛒 買い物タスク（👫夫婦共有・{todayShoppingTasks.length}件）</span>
                       </div>
                       {todayShoppingTasks.map((t) => (
-                        <button
+                        <div
                           key={t.id}
-                          type="button"
-                          onClick={() => onToggleTaskComplete && onToggleTaskComplete(t.id)}
-                          className="w-full text-left flex items-center gap-2 px-2 py-1.5 rounded-xl bg-[#F4FBF8] border border-emerald-200/80 hover:border-emerald-400 transition-all"
+                          className="w-full text-left flex items-center gap-2 px-2 py-1.5 rounded-xl bg-[#F4FBF8] border border-emerald-200/80"
                         >
-                          <CheckSquare className="w-4 h-4 text-emerald-500 opacity-40 shrink-0" />
+                          <button
+                            type="button"
+                            onClick={() => onToggleTaskComplete && onToggleTaskComplete(t.id)}
+                            className="p-1 -m-1 rounded-lg hover:bg-emerald-100 active:scale-90 transition-all shrink-0"
+                            title="買ったチェックを入れる"
+                            aria-label="買ったチェックを入れる"
+                          >
+                            <Square className="w-4 h-4 text-emerald-500" />
+                          </button>
                           <span className="font-extrabold text-xs text-stone-800 truncate flex-1">
                             🛒 {t.title}
                           </span>
@@ -430,7 +487,7 @@ export const WelcomeImageModal: React.FC<WelcomeImageModalProps> = ({
                               {t.memo}
                             </span>
                           )}
-                        </button>
+                        </div>
                       ))}
                     </div>
                   )}

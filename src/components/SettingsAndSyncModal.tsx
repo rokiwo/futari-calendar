@@ -266,11 +266,18 @@ export const SettingsAndSyncModal: React.FC<SettingsAndSyncModalProps> = ({
   const initialWelcome = store.metadata.welcomeImageConfig || {
     enabled: true,
     dataUrl: '',
+    photos: [],
     message: '今日も一日お疲れ様💕',
     mode: 'always',
   };
   const [welcomeEnabled, setWelcomeEnabled] = useState(initialWelcome.enabled);
-  const [welcomeDataUrl, setWelcomeDataUrl] = useState(initialWelcome.dataUrl || '');
+  const [welcomePhotos, setWelcomePhotos] = useState<string[]>(() =>
+    initialWelcome.photos && initialWelcome.photos.length > 0
+      ? initialWelcome.photos.filter(Boolean)
+      : initialWelcome.dataUrl
+      ? [initialWelcome.dataUrl]
+      : []
+  );
   const [welcomeMessage, setWelcomeMessage] = useState(initialWelcome.message || '今日も一日お疲れ様💕');
   const [welcomeMode, setWelcomeMode] = useState<'always' | 'daily'>(initialWelcome.mode || 'always');
 
@@ -490,70 +497,83 @@ export const SettingsAndSyncModal: React.FC<SettingsAndSyncModalProps> = ({
     const wc = store.metadata.welcomeImageConfig;
     if (!wc) return;
     setWelcomeEnabled(wc.enabled);
-    setWelcomeDataUrl(wc.dataUrl || '');
+    setWelcomePhotos(
+      wc.photos && wc.photos.length > 0
+        ? wc.photos.filter(Boolean)
+        : wc.dataUrl
+        ? [wc.dataUrl]
+        : []
+    );
     setWelcomeMessage(wc.message || '今日も一日お疲れ様💕');
     setWelcomeMode(wc.mode || 'always');
   }, [store.metadata.welcomeImageConfig]);
 
-  const handleSelectWelcomeImage = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleSelectWelcomeImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
 
-    const reader = new FileReader();
-    reader.onerror = () => {
+    const compressFile = (file: File): Promise<string | null> =>
+      new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onerror = () => resolve(null);
+        reader.onload = (event) => {
+          const rawDataUrl = event.target?.result as string;
+          if (!rawDataUrl) return resolve(null);
+          const img = new Image();
+          img.onerror = () => resolve(null);
+          img.onload = () => {
+            const maxDim = 1000;
+            let width = img.width;
+            let height = img.height;
+            if (width > maxDim || height > maxDim) {
+              if (width > height) {
+                height = Math.round((height * maxDim) / width);
+                width = maxDim;
+              } else {
+                width = Math.round((width * maxDim) / height);
+                height = maxDim;
+              }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              ctx.drawImage(img, 0, 0, width, height);
+              resolve(canvas.toDataURL('image/jpeg', 0.78));
+            } else {
+              resolve(rawDataUrl);
+            }
+          };
+          img.src = rawDataUrl;
+        };
+        reader.readAsDataURL(file);
+      });
+
+    const results = (await Promise.all(files.map(compressFile))).filter(
+      (v): v is string => Boolean(v)
+    );
+    if (results.length === 0) {
       setStatusMsg({
         type: 'err',
-        text: '画像の読み込みに失敗しました。別の写真でお試しください',
+        text: '画像の読み込みに失敗しました。JPEG/PNG等の画像ファイルをお選びください',
       });
-    };
-    reader.onload = (event) => {
-      const rawDataUrl = event.target?.result as string;
-      if (!rawDataUrl) return;
-
-      const img = new Image();
-      img.onerror = () => {
-        setStatusMsg({
-          type: 'err',
-          text: '画像のデコードに失敗しました（JPEG/PNG等の画像ファイルをお選びください）',
-        });
-      };
-      img.onload = () => {
-        const maxDim = 1200;
-        let width = img.width;
-        let height = img.height;
-        if (width > maxDim || height > maxDim) {
-          if (width > height) {
-            height = Math.round((height * maxDim) / width);
-            width = maxDim;
-          } else {
-            width = Math.round((width * maxDim) / height);
-            height = maxDim;
-          }
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, width, height);
-          const compressed = canvas.toDataURL('image/jpeg', 0.82);
-          setWelcomeDataUrl(compressed);
-          setWelcomeEnabled(true);
-        } else {
-          setWelcomeDataUrl(rawDataUrl);
-          setWelcomeEnabled(true);
-        }
-      };
-      img.src = rawDataUrl;
-    };
-    reader.readAsDataURL(file);
+    } else {
+      setWelcomePhotos((prev) => [...prev, ...results].slice(0, 20));
+      setWelcomeEnabled(true);
+      setStatusMsg({
+        type: 'ok',
+        text: `📸 ${results.length}枚の写真を追加しました！「設定を保存して適用」を押すと反映されます✨`,
+      });
+    }
     e.target.value = '';
   };
 
   const handleSaveWelcomeConfig = () => {
     const newConfig: WelcomeImageConfig = {
       enabled: welcomeEnabled,
-      dataUrl: welcomeDataUrl,
+      dataUrl: welcomePhotos[0] || '',
+      photos: welcomePhotos,
       message: welcomeMessage.trim() || '今日も一日お疲れ様💕',
       mode: welcomeMode,
       lastShownDate: store.metadata.welcomeImageConfig?.lastShownDate,
@@ -565,7 +585,10 @@ export const SettingsAndSyncModal: React.FC<SettingsAndSyncModalProps> = ({
     }, 4000);
     setStatusMsg({
       type: 'ok',
-      text: '📸 起動時のお気に入り写真・ウェルカム設定を保存・適用しました✨',
+      text:
+        welcomePhotos.length > 1
+          ? `📸 ${welcomePhotos.length}枚のお気に入り写真を保存しました！起動するたびにランダムで表示されます🎲✨`
+          : '📸 起動時のお気に入り写真・ウェルカム設定を保存・適用しました✨',
     });
   };
 
@@ -2236,65 +2259,87 @@ export const SettingsAndSyncModal: React.FC<SettingsAndSyncModalProps> = ({
                 </p>
               </div>
 
-              {/* 写真選択＆プレビュー */}
+              {/* 複数写真選択＆ランダム表示プレビュー */}
               <div className="p-3 rounded-2xl bg-[#FFF9FB] border border-pink-200/80 space-y-3">
                 <input
                   ref={imageFileInputRef}
                   type="file"
                   accept="image/*"
+                  multiple
                   onChange={handleSelectWelcomeImage}
                   className="hidden"
                 />
 
-                {welcomeDataUrl ? (
+                {welcomePhotos.length > 0 ? (
                   <div className="space-y-2.5">
-                    <div className="relative rounded-2xl overflow-hidden border-2 border-pink-200 max-h-56 bg-black flex items-center justify-center">
-                      <img
-                        src={welcomeDataUrl}
-                        alt="設定中のお気に入り写真"
-                        className="w-full h-56 object-cover"
-                      />
-                      <div className="absolute top-2 right-2 flex items-center gap-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-black text-[#9E2A47]">
+                        🎲 登録中の写真：{welcomePhotos.length}枚（起動時にランダム表示・最大20枚）
+                      </span>
+                      {onPreviewWelcomeImage && (
                         <button
                           type="button"
                           onClick={() => {
-                            if (onPreviewWelcomeImage) {
-                              onPreviewWelcomeImage({
-                                enabled: welcomeEnabled,
-                                dataUrl: welcomeDataUrl,
-                                message: welcomeMessage,
-                                mode: welcomeMode,
-                              });
-                            }
+                            onPreviewWelcomeImage({
+                              enabled: welcomeEnabled,
+                              dataUrl: welcomePhotos[0] || '',
+                              photos: welcomePhotos,
+                              message: welcomeMessage,
+                              mode: welcomeMode,
+                            });
                           }}
-                          className="px-2.5 py-1 rounded-xl bg-black/60 hover:bg-black/80 text-white text-[11px] font-black flex items-center gap-1 shadow-md"
+                          className="px-2.5 py-1 rounded-xl bg-stone-800 hover:bg-stone-700 text-white text-[11px] font-black flex items-center gap-1 shadow-xs"
                         >
                           <Eye className="w-3.5 h-3.5" />
                           <span>プレビュー</span>
                         </button>
-                      </div>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-60 overflow-y-auto pr-0.5">
+                      {welcomePhotos.map((src, idx) => (
+                        <div
+                          key={idx}
+                          className="relative rounded-xl overflow-hidden border-2 border-pink-200 aspect-square bg-stone-100"
+                        >
+                          <img
+                            src={src}
+                            alt={`お気に入り写真 ${idx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setWelcomePhotos((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            className="absolute top-1 right-1 p-1 rounded-full bg-black/65 hover:bg-rose-600 text-white transition-colors"
+                            title="この写真を削除"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
                     </div>
 
                     <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
                         onClick={() => imageFileInputRef.current?.click()}
-                        className="flex-1 py-2 px-3 rounded-xl bg-white border border-stone-200 hover:bg-stone-50 text-stone-700 font-extrabold text-xs shadow-2xs flex items-center justify-center gap-1.5"
+                        className="flex-1 py-2 px-3 rounded-xl bg-white border border-pink-300 hover:bg-pink-50 text-[#9E2A47] font-extrabold text-xs shadow-2xs flex items-center justify-center gap-1.5"
                       >
                         <Camera className="w-4 h-4 text-rose-500" />
-                        <span>別の写真に変更する</span>
+                        <span>＋ 写真を追加（複数選択OK）</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => {
-                          setWelcomeDataUrl('');
-                          setWelcomeEnabled(false);
+                          setWelcomePhotos([]);
                         }}
                         className="py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 font-extrabold text-xs flex items-center justify-center gap-1"
                       >
                         <Trash2 className="w-4 h-4" />
-                        <span>写真を削除</span>
+                        <span>すべて削除</span>
                       </button>
                     </div>
                   </div>
@@ -2308,7 +2353,7 @@ export const SettingsAndSyncModal: React.FC<SettingsAndSyncModalProps> = ({
                         お気に入りの写真がまだ選ばれていません
                       </div>
                       <p className="text-[11px] text-stone-400 mt-0.5">
-                        スマホの写真アルバムやカメラから画像を選んでください
+                        複数枚まとめて選ぶと、起動するたびにランダムで1枚表示されます🎲✨
                       </p>
                     </div>
                     <button
@@ -2317,7 +2362,7 @@ export const SettingsAndSyncModal: React.FC<SettingsAndSyncModalProps> = ({
                       className="py-2.5 px-5 rounded-2xl bg-gradient-to-r from-[#FF8FAB] to-[#B388EB] hover:from-[#FF758F] hover:to-[#9E6EE6] text-white font-black text-xs shadow-md active:scale-95 transition-all inline-flex items-center gap-1.5"
                     >
                       <Upload className="w-4 h-4" />
-                      <span>📁 スマホの写真から選ぶ</span>
+                      <span>📁 スマホの写真から選ぶ（複数選択OK）</span>
                     </button>
                   </div>
                 )}
@@ -2379,13 +2424,14 @@ export const SettingsAndSyncModal: React.FC<SettingsAndSyncModalProps> = ({
                     <Check className="w-4 h-4 text-emerald-600 shrink-0" />
                     <span>✅ 適用されました！次回起動時またはプレビューで表示されます</span>
                   </div>
-                  {onPreviewWelcomeImage && welcomeDataUrl && (
+                  {onPreviewWelcomeImage && welcomePhotos.length > 0 && (
                     <button
                       type="button"
                       onClick={() => {
                         onPreviewWelcomeImage({
                           enabled: welcomeEnabled,
-                          dataUrl: welcomeDataUrl,
+                          dataUrl: welcomePhotos[0] || '',
+                          photos: welcomePhotos,
                           message: welcomeMessage,
                           mode: welcomeMode,
                         });
@@ -2401,14 +2447,15 @@ export const SettingsAndSyncModal: React.FC<SettingsAndSyncModalProps> = ({
 
               {/* 保存＆プレビューボタン */}
               <div className="pt-2 flex items-center gap-2">
-                {welcomeDataUrl && (
+                {welcomePhotos.length > 0 && (
                   <button
                     type="button"
                     onClick={() => {
                       if (onPreviewWelcomeImage) {
                         onPreviewWelcomeImage({
                           enabled: welcomeEnabled,
-                          dataUrl: welcomeDataUrl,
+                          dataUrl: welcomePhotos[0] || '',
+                          photos: welcomePhotos,
                           message: welcomeMessage,
                           mode: welcomeMode,
                         });

@@ -26,6 +26,7 @@ import {
   StampPreset,
 } from '../types/calendar';
 import { getJapaneseHoliday, isEventVisibleToPartner } from '../utils/presets';
+import { splitShoppingTitleAndQuantity } from '../utils/googleCalendar';
 
 interface TaskManagerModalProps {
   events: Record<string, ScheduleEvent>;
@@ -258,16 +259,19 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
 
     const nowIso = new Date().toISOString();
     const isShop = newTaskIsShopping;
+    const splitRes = isShop ? splitShoppingTitleAndQuantity(newTitle.trim()) : { title: newTitle.trim(), quantity: undefined };
+    const finalTitle = splitRes.title || newTitle.trim();
+    const finalMemo = [splitRes.quantity, newMemo.trim()].filter(Boolean).join(' / ') || undefined;
     const targetDate = isShop && !newShoppingHasDate ? todayStr : selectedTaskDate;
     const taskEv: ScheduleEvent = {
       id: `${isShop ? 'shop' : 'task'}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       date: targetDate,
-      title: newTitle.trim(),
+      title: finalTitle,
       categoryId: isShop ? 'shared' : activePartner,
       color: isShop ? '#10B981' : activePartner === 'partnerA' ? '#56CFE1' : '#B388EB',
       isAllDay: isShop ? true : !newTime,
       startTime: isShop ? undefined : newTime || undefined,
-      memo: newMemo.trim() || undefined,
+      memo: finalMemo,
       isTask: true,
       ...(isShop ? { isShoppingItem: true, shoppingHasDate: newShoppingHasDate } : {}),
       isCompleted: false,
@@ -483,11 +487,14 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
             : 'bg-white border-stone-200 hover:border-rose-300 shadow-2xs'
         }`}
       >
-        <div
-          onClick={() => onToggleTaskComplete(t.id)}
-          className="flex items-start gap-2 flex-1 min-w-0 cursor-pointer select-none"
-        >
-          <button type="button" className="mt-0.5 shrink-0">
+        <div className="flex items-start gap-2 flex-1 min-w-0">
+          <button
+            type="button"
+            onClick={() => onToggleTaskComplete(t.id)}
+            className="mt-0.5 p-1 -m-1 rounded-lg hover:bg-stone-100 active:scale-90 transition-all shrink-0"
+            title={t.isCompleted ? '未完了に戻す' : '完了にする'}
+            aria-label={t.isCompleted ? '未完了に戻す' : '完了にする'}
+          >
             {t.isCompleted ? (
               <CheckSquare className="w-4 h-4 text-emerald-500" />
             ) : (

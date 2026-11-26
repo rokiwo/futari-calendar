@@ -492,8 +492,10 @@ export async function loadLocalStore(): Promise<CalendarDataStore> {
 
   // 📸 写真専用ストレージからの確実な復元（ストア内に写真が無ければ独立保存領域から復元）
   const dedicatedPhoto = await loadDedicatedWelcomePhoto();
-  if (dedicatedPhoto && dedicatedPhoto.dataUrl) {
-    if (!loadedStore.metadata?.welcomeImageConfig?.dataUrl) {
+  if (dedicatedPhoto && (dedicatedPhoto.dataUrl || (dedicatedPhoto.photos && dedicatedPhoto.photos.length > 0))) {
+    const curWc = loadedStore.metadata?.welcomeImageConfig;
+    const curHasPhotos = Boolean(curWc?.dataUrl || (curWc?.photos && curWc.photos.length > 0));
+    if (!curHasPhotos) {
       loadedStore = {
         ...loadedStore,
         metadata: {
@@ -513,8 +515,9 @@ export async function saveLocalStore(
   password?: string
 ): Promise<void> {
   // 📸 写真データがあれば専用ストレージにも即座に二重保存（クラウド同期や容量制限で消えるのを100%防止）
-  if (store.metadata?.welcomeImageConfig?.dataUrl) {
-    await saveDedicatedWelcomePhoto(store.metadata.welcomeImageConfig);
+  const wc = store.metadata?.welcomeImageConfig;
+  if (wc && (wc.dataUrl || (wc.photos && wc.photos.length > 0))) {
+    await saveDedicatedWelcomePhoto(wc);
   }
 
   try {
@@ -849,14 +852,16 @@ export function countActiveStoreItems(store: CalendarDataStore): {
 }
 
 function stripHeavyWelcomePhoto(store: CalendarDataStore): CalendarDataStore {
-  if (!store.metadata?.welcomeImageConfig?.dataUrl) return store;
+  const wc = store.metadata?.welcomeImageConfig;
+  if (!wc?.dataUrl && !(wc?.photos && wc.photos.length > 0)) return store;
   return {
     ...store,
     metadata: {
       ...store.metadata,
       welcomeImageConfig: {
-        ...store.metadata.welcomeImageConfig,
+        ...wc,
         dataUrl: '',
+        photos: [],
       },
     },
   };

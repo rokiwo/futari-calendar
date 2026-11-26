@@ -20,6 +20,7 @@ import {
   ScheduleEvent,
 } from '../types/calendar';
 import { getLocalTodayStr, isEventVisibleToPartner } from '../utils/presets';
+import { splitShoppingTitleAndQuantity } from '../utils/googleCalendar';
 
 interface ShoppingListModalProps {
   events: Record<string, ScheduleEvent>;
@@ -184,7 +185,9 @@ export const ShoppingListModal: React.FC<ShoppingListModalProps> = ({
     const toSave: ScheduleEvent[] = [];
 
     for (let i = 0; i < parts.length; i++) {
-      const itemTitle = parts[i];
+      const splitRes = splitShoppingTitleAndQuantity(parts[i]);
+      const itemTitle = splitRes.title || parts[i];
+      const mergedMemo = [splitRes.quantity, memoText.trim()].filter(Boolean).join(' / ');
       // すでに購入済み履歴に同じ名前のものがあれば未購入に戻して再利用
       const existingBought = shoppingItems.find(
         (it) => it.isCompleted && it.title.trim().toLowerCase() === itemTitle.toLowerCase()
@@ -195,7 +198,7 @@ export const ShoppingListModal: React.FC<ShoppingListModalProps> = ({
           isCompleted: false,
           date: effectiveDate,
           shoppingHasDate: hasBuyDate,
-          memo: memoText.trim() || existingBought.memo,
+          memo: mergedMemo || existingBought.memo,
           shoppingCategory:
             forceCategory ||
             existingBought.shoppingCategory ||
@@ -211,12 +214,12 @@ export const ShoppingListModal: React.FC<ShoppingListModalProps> = ({
       );
       if (existingUnbought) {
         if (
-          (memoText.trim() && existingUnbought.memo !== memoText.trim()) ||
+          (mergedMemo && existingUnbought.memo !== mergedMemo) ||
           hasBuyDate
         ) {
           toSave.push({
             ...existingUnbought,
-            ...(memoText.trim() ? { memo: memoText.trim() } : {}),
+            ...(mergedMemo ? { memo: mergedMemo } : {}),
             ...(hasBuyDate ? { date: effectiveDate, shoppingHasDate: true } : {}),
             updatedAt: nowIso,
           });
@@ -232,7 +235,7 @@ export const ShoppingListModal: React.FC<ShoppingListModalProps> = ({
         categoryId: 'shared',
         color: '#10B981',
         isAllDay: true,
-        memo: memoText.trim() || undefined,
+        memo: mergedMemo || undefined,
         isTask: true,
         isShoppingItem: true,
         shoppingCategory: cat,
@@ -565,7 +568,7 @@ export const ShoppingListModal: React.FC<ShoppingListModalProps> = ({
                 </span>
               </h3>
               <span className="text-[10px] text-stone-400 font-bold">
-                タップで買ったチェック✅
+                左の□タップで買ったチェック✅
               </span>
             </div>
 
@@ -669,12 +672,16 @@ export const ShoppingListModal: React.FC<ShoppingListModalProps> = ({
                       key={item.id}
                       className="flex items-center justify-between gap-2 p-3 rounded-2xl bg-white border border-stone-200/90 hover:border-emerald-300 shadow-2xs transition-all"
                     >
-                      <button
-                        type="button"
-                        onClick={() => onToggleTaskComplete(item.id)}
-                        className="flex-1 flex items-center gap-2.5 text-left min-w-0 group"
-                      >
-                        <Square className="w-5 h-5 text-emerald-500 group-hover:scale-110 transition-transform shrink-0" />
+                      <div className="flex-1 flex items-center gap-2.5 text-left min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => onToggleTaskComplete(item.id)}
+                          className="p-1 -m-1 rounded-lg hover:bg-emerald-50 active:scale-90 transition-all shrink-0"
+                          title="買ったチェックを入れる"
+                          aria-label="買ったチェックを入れる"
+                        >
+                          <Square className="w-5 h-5 text-emerald-500" />
+                        </button>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="font-black text-stone-800 text-sm break-words">
@@ -706,7 +713,7 @@ export const ShoppingListModal: React.FC<ShoppingListModalProps> = ({
                             </div>
                           )}
                         </div>
-                      </button>
+                      </div>
 
                       <div className="flex items-center gap-1 shrink-0">
                         <button
@@ -756,13 +763,16 @@ export const ShoppingListModal: React.FC<ShoppingListModalProps> = ({
                     key={item.id}
                     className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-stone-100/80 border border-stone-200/70 text-stone-500"
                   >
-                    <button
-                      type="button"
-                      onClick={() => onToggleTaskComplete(item.id)}
-                      className="flex-1 flex items-center gap-2 text-left min-w-0"
-                      title="タップで未購入（買うものリスト）に戻す"
-                    >
-                      <CheckSquare className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <div className="flex-1 flex items-center gap-2 text-left min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => onToggleTaskComplete(item.id)}
+                        className="p-1 -m-1 rounded-lg hover:bg-emerald-50 active:scale-90 transition-all shrink-0"
+                        title="未購入（買うものリスト）に戻す"
+                        aria-label="未購入に戻す"
+                      >
+                        <CheckSquare className="w-4 h-4 text-emerald-600" />
+                      </button>
                       <span className="line-through font-bold text-xs truncate">
                         {item.title}
                       </span>
@@ -771,7 +781,7 @@ export const ShoppingListModal: React.FC<ShoppingListModalProps> = ({
                           ({item.memo})
                         </span>
                       )}
-                    </button>
+                    </div>
 
                     <div className="flex items-center gap-1 shrink-0">
                       <button
