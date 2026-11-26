@@ -47,6 +47,7 @@ interface TaskManagerModalProps {
 
 type TabType = 'calendar' | 'list';
 type ListFilterType = 'all' | 'pending' | 'selectedDate';
+type TaskScopeFilter = 'all' | 'personal' | 'shopping';
 
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
 
@@ -88,6 +89,7 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
 
   const [activeTab, setActiveTab] = useState<TabType>('calendar');
   const [listFilter, setListFilter] = useState<ListFilterType>('all');
+  const [scopeFilter, setScopeFilter] = useState<TaskScopeFilter>('all');
   const [showCompleted, setShowCompleted] = useState(true);
 
   // カレンダー表示用の年月＆選択日
@@ -96,7 +98,9 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
   const [selectedTaskDate, setSelectedTaskDate] = useState<string>(defaultDate);
   const [dayCardMinimized, setDayCardMinimized] = useState(true);
 
-  // 新規タスク入力フォーム（常時サクサク連続入力対応）
+  // 新規タスク入力フォーム（個人タスク／買い物タスク切替対応）
+  const [newTaskIsShopping, setNewTaskIsShopping] = useState(false);
+  const [newShoppingHasDate, setNewShoppingHasDate] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newTime, setNewTime] = useState('');
   const [newMemo, setNewMemo] = useState('');
@@ -138,14 +142,13 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
     };
   };
 
-  // 自分のタスクのみ抽出（買い物リスト項目は専用の買い物リスト画面に分離）
+  // 自分の個人タスク（非共有）＋ ふたりの買い物タスク（夫婦共有）を抽出
   const allTasks = useMemo(() => {
     return Object.values(events)
       .filter(
         (ev) =>
           ev &&
           ev.isTask &&
-          !ev.isShoppingItem &&
           !ev.deletedAt &&
           isEventVisibleToPartner(ev, activePartner)
       )
@@ -153,6 +156,7 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
         (a, b) =>
           a.date.localeCompare(b.date) ||
           Number(Boolean(a.isCompleted)) - Number(Boolean(b.isCompleted)) ||
+          Number(Boolean(a.isShoppingItem)) - Number(Boolean(b.isShoppingItem)) ||
           (a.startTime || '').localeCompare(b.startTime || '') ||
           (a.createdAt || '').localeCompare(b.createdAt || '')
       );
@@ -162,9 +166,11 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
   const filteredTasks = useMemo(() => {
     return allTasks.filter((t) => {
       if (!showCompleted && t.isCompleted) return false;
+      if (scopeFilter === 'personal' && t.isShoppingItem) return false;
+      if (scopeFilter === 'shopping' && !t.isShoppingItem) return false;
       return true;
     });
-  }, [allTasks, showCompleted]);
+  }, [allTasks, scopeFilter, showCompleted]);
 
   // 選択中の日のタスク一覧
   const selectedDateTasks = useMemo(() => {
@@ -245,26 +251,29 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
     return cells;
   }, [calYear, calMonth, filteredTasks, shifts, stamps, activePartner, todayStr]);
 
-  // 新規タスク保存（連続でサクサク入力できるようフォームを開いたまま入力欄だけクリア）
+  // 新規タスク保存（個人タスク＝自分のみ非共有 ／ 買い物タスク＝夫婦共有＆未クリア自動翌日移動）
   const handleCreateTask = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim()) return;
 
     const nowIso = new Date().toISOString();
+    const isShop = newTaskIsShopping;
+    const targetDate = isShop && !newShoppingHasDate ? todayStr : selectedTaskDate;
     const taskEv: ScheduleEvent = {
-      id: `task_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      date: selectedTaskDate,
+      id: `${isShop ? 'shop' : 'task'}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      date: targetDate,
       title: newTitle.trim(),
-      categoryId: activePartner,
-      color: activePartner === 'partnerA' ? '#56CFE1' : '#B388EB',
-      isAllDay: !newTime,
-      startTime: newTime || undefined,
+      categoryId: isShop ? 'shared' : activePartner,
+      color: isShop ? '#10B981' : activePartner === 'partnerA' ? '#56CFE1' : '#B388EB',
+      isAllDay: isShop ? true : !newTime,
+      startTime: isShop ? undefined : newTime || undefined,
       memo: newMemo.trim() || undefined,
       isTask: true,
+      ...(isShop ? { isShoppingItem: true, shoppingHasDate: newShoppingHasDate } : {}),
       isCompleted: false,
-      notifyTarget: activePartner,
-      privateFor: activePartner,
-      reminderMinutes: 30,
+      notifyTarget: isShop ? 'both' : activePartner,
+      privateFor: isShop ? undefined : activePartner,
+      reminderMinutes: isShop ? undefined : 30,
       createdBy: activePartner,
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -274,7 +283,24 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
     setNewTitle('');
     setNewTime('');
     setNewMemo('');
+    setNewShoppingHasDate(false);
     setDayCardMinimized(false);
+  };
+
+  // 個人タスク（非共有） ⇔ 買い物タスク（夫婦共有）のワンタップ切替
+  const toggleTaskShoppingMode = (t: ScheduleEvent) => {
+    const nowIso = new Date().toISOString();
+    const nextIsShopping = !t.isShoppingItem;
+    onSaveEvent({
+      ...t,
+      isShoppingItem: nextIsShopping,
+      shoppingHasDate: nextIsShopping ? false : undefined,
+      categoryId: nextIsShopping ? 'shared' : activePartner,
+      color: nextIsShopping ? '#10B981' : activePartner === 'partnerA' ? '#56CFE1' : '#B388EB',
+      notifyTarget: nextIsShopping ? 'both' : activePartner,
+      privateFor: nextIsShopping ? undefined : activePartner,
+      updatedAt: nowIso,
+    });
   };
 
   // タスク編集の開始
@@ -290,16 +316,18 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
   const saveEditTask = (t: ScheduleEvent) => {
     if (!editTitle.trim()) return;
     const nowIso = new Date().toISOString();
+    const isShop = Boolean(t.isShoppingItem);
     onSaveEvent({
       ...t,
       title: editTitle.trim(),
       date: editDate || t.date,
+      ...(isShop && editDate && editDate !== t.date ? { shoppingHasDate: true } : {}),
       endDate: undefined,
-      isAllDay: !editTime,
-      startTime: editTime || undefined,
+      isAllDay: isShop ? true : !editTime,
+      startTime: isShop ? undefined : editTime || undefined,
       endTime: undefined,
       memo: editMemo.trim() || undefined,
-      privateFor: activePartner,
+      privateFor: isShop ? undefined : activePartner,
       updatedAt: nowIso,
     });
     setEditingTaskId(null);
@@ -308,11 +336,13 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
   // タスクを別の日（翌日や選択日）へワンタップ繰越
   const moveTaskToDate = (t: ScheduleEvent, targetDate: string) => {
     const nowIso = new Date().toISOString();
+    const isShop = Boolean(t.isShoppingItem);
     onSaveEvent({
       ...t,
       date: targetDate,
+      ...(isShop ? { shoppingHasDate: true } : {}),
       endDate: undefined,
-      privateFor: activePartner,
+      privateFor: isShop ? undefined : activePartner,
       updatedAt: nowIso,
     });
   };
@@ -327,7 +357,7 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
       ...t,
       date: carryTargetDate,
       endDate: undefined,
-      privateFor: activePartner,
+      privateFor: t.isShoppingItem ? undefined : activePartner,
       updatedAt: nowIso,
     }));
     if (onSaveEvents) {
@@ -440,12 +470,16 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
       );
     }
 
+    const isShop = Boolean(t.isShoppingItem);
+
     return (
       <div
         key={t.id}
         className={`px-2.5 py-2 rounded-2xl border transition-all flex items-center justify-between gap-2 ${
           t.isCompleted
             ? 'bg-stone-50/90 border-stone-200 opacity-60'
+            : isShop
+            ? 'bg-[#F4FBF8] border-emerald-200 hover:border-emerald-400 shadow-2xs'
             : 'bg-white border-stone-200 hover:border-rose-300 shadow-2xs'
         }`}
       >
@@ -457,16 +491,27 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
             {t.isCompleted ? (
               <CheckSquare className="w-4 h-4 text-emerald-500" />
             ) : (
-              <Square className="w-4 h-4 text-rose-400" />
+              <Square className={`w-4 h-4 ${isShop ? 'text-emerald-500' : 'text-rose-400'}`} />
             )}
           </button>
           <div className="min-w-0 flex-1">
-            <div
-              className={`font-black text-xs sm:text-sm leading-snug break-words ${
-                t.isCompleted ? 'line-through text-stone-400' : 'text-stone-800'
-              }`}
-            >
-              {t.title}
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span
+                className={`font-black text-xs sm:text-sm leading-snug break-words ${
+                  t.isCompleted ? 'line-through text-stone-400' : 'text-stone-800'
+                }`}
+              >
+                {isShop ? `🛒 ${t.title}` : t.title}
+              </span>
+              {isShop ? (
+                <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-800 font-extrabold shrink-0">
+                  👫 夫婦共有
+                </span>
+              ) : (
+                <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-purple-50 text-purple-700 font-extrabold shrink-0">
+                  🔒 自分のみ
+                </span>
+              )}
             </div>
             {(showDateBadge || t.startTime || t.memo || t.googleTaskSynced || t.googleTaskId) && (
               <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] font-bold text-stone-500">
@@ -491,8 +536,20 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
           </div>
         </div>
 
-        {/* 操作ボタン（翌日へ繰越・編集・削除） */}
+        {/* 操作ボタン（個人⇔買い物切替・翌日へ繰越・編集・削除） */}
         <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => toggleTaskShoppingMode(t)}
+            className={`p-1.5 rounded-lg text-[10px] font-black transition-colors ${
+              isShop
+                ? 'text-emerald-700 bg-emerald-100/70 hover:bg-emerald-200/70'
+                : 'text-stone-400 hover:text-emerald-700 hover:bg-emerald-50'
+            }`}
+            title={isShop ? '自分専用の個人タスクへ変更' : '夫婦共有の買い物タスクへ変更'}
+          >
+            <ShoppingCart className="w-3.5 h-3.5" />
+          </button>
           {!t.isCompleted && (
             <button
               type="button"
@@ -625,6 +682,49 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
           </label>
         </div>
 
+        {/* 🔒個人タスク（非共有） ／ 🛒買い物タスク（夫婦共有） 種別絞り込みバー */}
+        <div className="bg-white px-2.5 py-1.5 border-b border-stone-200/80 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <button
+            type="button"
+            onClick={() => setScopeFilter('all')}
+            className={`px-2.5 py-1 rounded-full text-[11px] font-black whitespace-nowrap transition-all ${
+              scopeFilter === 'all'
+                ? 'bg-stone-800 text-white'
+                : 'bg-stone-100 text-stone-600 hover:bg-stone-200/70'
+            }`}
+          >
+            すべて ({allTasks.filter((t) => !t.isCompleted).length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setScopeFilter('personal')}
+            className={`px-2.5 py-1 rounded-full text-[11px] font-black whitespace-nowrap flex items-center gap-1 transition-all ${
+              scopeFilter === 'personal'
+                ? 'bg-purple-600 text-white'
+                : 'bg-purple-50 text-purple-700 border border-purple-200'
+            }`}
+          >
+            <Lock className="w-3 h-3" />
+            <span>
+              個人タスク・非共有 ({allTasks.filter((t) => !t.isShoppingItem && !t.isCompleted).length})
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setScopeFilter('shopping')}
+            className={`px-2.5 py-1 rounded-full text-[11px] font-black whitespace-nowrap flex items-center gap-1 transition-all ${
+              scopeFilter === 'shopping'
+                ? 'bg-emerald-600 text-white'
+                : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+            }`}
+          >
+            <ShoppingCart className="w-3 h-3" />
+            <span>
+              🛒 買い物・夫婦共有 ({allTasks.filter((t) => Boolean(t.isShoppingItem) && !t.isCompleted).length})
+            </span>
+          </button>
+        </div>
+
         {/* 選択中の日のタスク追加＆一覧アコーディオン（カレンダー表示時のみ表示・起動時は閉じた状態） */}
         {activeTab === 'calendar' && (
         <div className="bg-white border-b-2 border-[#FFE5EC] px-3 py-2 space-y-2">
@@ -696,32 +796,67 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
 
           {!dayCardMinimized && (
             <div className="space-y-2 pt-0.5">
-              {/* サクサク1行連続タスク追加フォーム */}
+              {/* サクサク1行連続タスク追加フォーム（個人タスク／買い物タスク切替付き） */}
               <form onSubmit={handleCreateTask} className="space-y-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setNewTaskIsShopping(false)}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 border transition-all ${
+                      !newTaskIsShopping
+                        ? 'bg-purple-600 text-white border-purple-600'
+                        : 'bg-stone-50 text-stone-600 border-stone-200'
+                    }`}
+                  >
+                    <Lock className="w-3 h-3" />
+                    <span>個人タスク（共有しない）</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewTaskIsShopping(true)}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 border transition-all ${
+                      newTaskIsShopping
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-stone-50 text-stone-600 border-stone-200'
+                    }`}
+                  >
+                    <ShoppingCart className="w-3 h-3" />
+                    <span>🛒 買い物タスク（夫婦共有・未完了は翌日移動）</span>
+                  </button>
+                </div>
+
                 <div className="flex items-center gap-1.5">
                   <input
                     id="quick-task-title-input"
                     type="text"
                     value={newTitle}
                     onChange={(e) => setNewTitle(e.target.value)}
-                    placeholder={`${formatJapaneseDateWithDow(selectedTaskDate)} のやること・事務所タスクを入力...`}
+                    placeholder={
+                      newTaskIsShopping
+                        ? '買うものを入力（未完了なら翌日へ自動移動✨）'
+                        : `${formatJapaneseDateWithDow(selectedTaskDate)} の個人タスクを入力...`
+                    }
                     className="flex-1 min-w-0 px-3 py-2 rounded-xl border-2 border-stone-200 bg-[#FFFBF7] font-black text-xs text-stone-800 focus:border-[#FF8FAB] focus:bg-white focus:outline-none"
                   />
                   <button
                     type="button"
                     onClick={() => setShowDetailInputs(!showDetailInputs)}
                     className={`px-2 py-2 rounded-xl border text-[10px] font-black whitespace-nowrap shrink-0 ${
-                      showDetailInputs || newTime || newMemo
+                      showDetailInputs || newTime || newMemo || newShoppingHasDate
                         ? 'bg-purple-50 border-purple-300 text-purple-700'
                         : 'bg-stone-50 border-stone-200 text-stone-500'
                     }`}
                   >
-                    時間/メモ
+                    {newTaskIsShopping ? '買う日/メモ' : '時間/メモ'}
                   </button>
                   <button
                     type="submit"
                     disabled={!newTitle.trim()}
-                    className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#FF6B8B] to-[#9B5DE5] text-white text-xs font-black flex items-center gap-1 whitespace-nowrap shadow-xs disabled:opacity-40 active:scale-95 transition-all shrink-0"
+                    className={`px-3.5 py-2 rounded-xl text-white text-xs font-black flex items-center gap-1 whitespace-nowrap shadow-xs disabled:opacity-40 active:scale-95 transition-all shrink-0 ${
+                      newTaskIsShopping
+                        ? 'bg-emerald-600 hover:bg-emerald-700'
+                        : 'bg-gradient-to-r from-[#FF6B8B] to-[#9B5DE5]'
+                    }`}
                   >
                     <Plus className="w-3.5 h-3.5 stroke-[2.75]" />
                     <span>追加</span>
@@ -729,13 +864,14 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
                 </div>
 
                 {showDetailInputs && (
-                  <div className="flex items-center gap-1.5 pt-0.5">
+                  <div className="flex items-center gap-1.5 pt-0.5 flex-wrap">
                     <input
                       type="date"
                       value={selectedTaskDate}
                       onChange={(e) => {
                         if (e.target.value) {
                           setSelectedTaskDate(e.target.value);
+                          if (newTaskIsShopping) setNewShoppingHasDate(true);
                           const [ny, nm] = e.target.value.split('-').map(Number);
                           if (ny && nm) {
                             setCalYear(ny);
@@ -745,18 +881,20 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
                       }}
                       className="px-2 py-1 rounded-lg border border-stone-200 bg-[#FFFBF7] font-bold text-[11px]"
                     />
-                    <input
-                      type="time"
-                      value={newTime}
-                      onChange={(e) => setNewTime(e.target.value)}
-                      className="px-2 py-1 rounded-lg border border-stone-200 bg-[#FFFBF7] font-bold text-[11px]"
-                    />
+                    {!newTaskIsShopping && (
+                      <input
+                        type="time"
+                        value={newTime}
+                        onChange={(e) => setNewTime(e.target.value)}
+                        className="px-2 py-1 rounded-lg border border-stone-200 bg-[#FFFBF7] font-bold text-[11px]"
+                      />
+                    )}
                     <input
                       type="text"
                       value={newMemo}
                       onChange={(e) => setNewMemo(e.target.value)}
                       placeholder="メモ（任意）"
-                      className="flex-1 min-w-0 px-2.5 py-1 rounded-lg border border-stone-200 bg-[#FFFBF7] font-bold text-[11px]"
+                      className="flex-1 min-w-[120px] px-2.5 py-1 rounded-lg border border-stone-200 bg-[#FFFBF7] font-bold text-[11px]"
                     />
                   </div>
                 )}
@@ -778,14 +916,37 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
                 </div>
               )}
 
-              {/* 選択日のタスク一覧 */}
-              <div className="max-h-[26vh] overflow-y-auto space-y-1.5 pr-0.5">
+              {/* 選択日のタスク一覧（個人タスク／買い物タスクを分けて表示） */}
+              <div className="max-h-[28vh] overflow-y-auto space-y-2 pr-0.5">
                 {selectedDateTasks.length === 0 ? (
                   <div className="text-center py-2.5 text-[11px] font-bold text-stone-400 bg-stone-50/70 rounded-xl border border-dashed border-stone-200">
                     この日のタスクはまだありません（上の入力欄からすぐ追加できます✨）
                   </div>
                 ) : (
-                  selectedDateTasks.map((t) => renderTaskRow(t, false))
+                  <>
+                    {selectedDateTasks.some((t) => !t.isShoppingItem) && (
+                      <div className="space-y-1">
+                        <div className="text-[10px] font-black text-purple-700 px-1 flex items-center gap-1">
+                          <Lock className="w-3 h-3" />
+                          <span>個人タスク（自分のみ・非共有）</span>
+                        </div>
+                        {selectedDateTasks
+                          .filter((t) => !t.isShoppingItem)
+                          .map((t) => renderTaskRow(t, false))}
+                      </div>
+                    )}
+                    {selectedDateTasks.some((t) => Boolean(t.isShoppingItem)) && (
+                      <div className="space-y-1 pt-0.5">
+                        <div className="text-[10px] font-black text-emerald-700 px-1 flex items-center gap-1">
+                          <ShoppingCart className="w-3 h-3" />
+                          <span>🛒 買い物リストタスク（👫夫婦共有・未完了は翌日へ自動移動）</span>
+                        </div>
+                        {selectedDateTasks
+                          .filter((t) => Boolean(t.isShoppingItem))
+                          .map((t) => renderTaskRow(t, false))}
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             </div>
@@ -911,12 +1072,16 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
                             className={`px-1 py-0.5 rounded text-[9px] font-black truncate flex items-center transition-all ${
                               t.isCompleted
                                 ? 'bg-stone-100 text-stone-400 line-through'
+                                : t.isShoppingItem
+                                ? 'bg-emerald-100 text-emerald-800'
                                 : activePartner === 'partnerA'
                                 ? 'bg-[#E2F9FC] text-[#126875]'
                                 : 'bg-[#F3EAFF] text-[#6638A6]'
                             }`}
                           >
-                            <span className="truncate">{t.title}</span>
+                            <span className="truncate">
+                              {t.isShoppingItem ? `🛒${t.title}` : t.title}
+                            </span>
                           </div>
                         ))}
                         {cell.tasks.length > 3 && (
@@ -1027,8 +1192,29 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
                         </span>
                       </div>
 
-                      <div className="space-y-1.5">
-                        {dayTasks.map((t) => renderTaskRow(t, false))}
+                      <div className="space-y-2">
+                        {dayTasks.some((t) => !t.isShoppingItem) && (
+                          <div className="space-y-1.5">
+                            <div className="text-[10px] font-black text-purple-700 px-1 flex items-center gap-1">
+                              <Lock className="w-3 h-3" />
+                              <span>個人タスク（自分のみ・非共有）</span>
+                            </div>
+                            {dayTasks
+                              .filter((t) => !t.isShoppingItem)
+                              .map((t) => renderTaskRow(t, false))}
+                          </div>
+                        )}
+                        {dayTasks.some((t) => Boolean(t.isShoppingItem)) && (
+                          <div className="space-y-1.5">
+                            <div className="text-[10px] font-black text-emerald-700 px-1 flex items-center gap-1">
+                              <ShoppingCart className="w-3 h-3" />
+                              <span>🛒 買い物リストタスク（👫夫婦共有・未完了は翌日へ自動移動）</span>
+                            </div>
+                            {dayTasks
+                              .filter((t) => Boolean(t.isShoppingItem))
+                              .map((t) => renderTaskRow(t, false))}
+                          </div>
+                        )}
                       </div>
                     </div>
                   );

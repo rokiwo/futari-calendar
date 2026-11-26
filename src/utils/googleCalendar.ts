@@ -16,7 +16,8 @@ import {
   getLocalTodayStr,
   getShiftHolidayWorkMinutes,
   getShiftOvertimeMinutes,
-  resolveCategoryInfo,
+   resolveCategoryInfo,
+  rolloverUnfinishedShoppingTasks,
 } from './presets';
 
 export const REMINDER_PRESETS: { value: number; label: string }[] = [
@@ -977,7 +978,7 @@ function fetchAllGoogleTasksMap_(taskLists) {
       for (var ti = 0; ti < listItems.length; ti++) {
         var t = listItems[ti];
         if (!t || !t.id || t.deleted) continue;
-        var entry = { task: t, listId: listId };
+        var entry = { task: t, listId: listId, listTitle: (lists[li] && lists[li].title) ? lists[li].title : '' };
         items.push(entry);
         byGoogleTaskId[t.id] = entry;
         var notes = t.notes || '';
@@ -1169,6 +1170,7 @@ function syncGoogleTasks_(payload) {
       remoteTasks.push({
         googleTaskId: gt.id,
         googleTaskListId: entry.listId,
+        googleTaskListTitle: entry.listTitle || null,
         paircalId: pId,
         title: (gt.title || '').trim() || '(無題のタスク)',
         date: dueStr,
@@ -1231,6 +1233,7 @@ function stableGoogleIdKey(rawId: string): string {
 interface GasRemoteTaskItem {
   googleTaskId: string;
   googleTaskListId?: string | null;
+  googleTaskListTitle?: string | null;
   paircalId?: string | null;
   title: string;
   date?: string | null;
@@ -1380,17 +1383,48 @@ function shouldSyncEventToTarget(
 
 export const SHOPPING_MEMO_TAG = '[PAIRCAL_SHOPPING:1]';
 
+// タスク・予定の動詞・仕事ワード（これらが含まれる場合は品名自動判定から除外し、通常の個人タスクとして扱う）
+const NON_SHOPPING_ACTION_REGEX =
+  /面接|面談|説明会|会議|打合せ|打ち合わせ|株式会社|\(株\)|（株）|選考|履歴書|職務経歴書|適性検査|エントリー|応募|提出|申請|手続き|手続|振込|振り込み|支払|引き落とし|予約|電話|連絡|メール|返信|確認|作成|準備|勉強|宿題|レポート|掃除|片付け|洗濯する|ゴミ出し|ごみ出し|病院|歯医者|眼科|皮膚科|内科|美容院|役所|市役所|区役所|銀行|郵便局|車検|更新|解約|申込|申し込み|受検|受験/;
+
+// Geminiにキーワードなしで「牛乳」「ティッシュ」等と話しかけてToDoに入れた場合でも自動で買い物タスクと認識する品名辞書
+const NATURAL_SHOPPING_ITEM_REGEX =
+  /^(?:牛乳|ミルク|豆乳|低脂肪乳|卵|たまご|玉子|パン|食パン|ロールパン|菓子パン|お米|米|玄米|無洗米|もち米|納豆|豆腐|厚揚げ|油揚げ|こんにゃく|しらたき|ちくわ|かまぼこ|カニカマ|はんぺん|ヨーグルト|チーズ|スライスチーズ|ピザ用チーズ|バター|マーガリン|生クリーム|ハム|ベーコン|ウインナー|ソーセージ|豚肉|鶏肉|牛肉|ひき肉|合挽き肉|ミンチ|お肉|ささみ|むね肉|もも肉|豚バラ|豚こま|鮭|しゃけ|サバ|さば|マグロ|ぶり|お魚|刺身|えび|いか|タコ|しらす|明太子|たらこ|野菜|玉ねぎ|たまねぎ|にんじん|人参|じゃがいも|大根|キャベツ|レタス|白菜|ほうれん草|小松菜|水菜|ねぎ|ネギ|長ねぎ|青ねぎ|きゅうり|トマト|ミニトマト|ピーマン|パプリカ|なす|ナス|ブロッコリー|カリフラワー|アスパラ|もやし|豆苗|かいわれ|きのこ|しめじ|えのき|エリンギ|椎茸|しいたけ|まいたけ|なめこ|ごぼう|れんこん|さつまいも|里芋|長芋|山芋|かぼちゃ|コーン|アボカド|にんにく|しょうが|生姜|大葉|しそ|みょうが|果物|フルーツ|バナナ|りんご|みかん|オレンジ|いちご|ぶどう|キウイ|レモン|桃|梨|スイカ|水|お水|ミネラルウォーター|炭酸水|お茶|麦茶|緑茶|ほうじ茶|烏龍茶|紅茶|コーヒー|缶コーヒー|カフェオレ|ジュース|野菜ジュース|スポーツドリンク|ポカリ|アクエリアス|ヤクルト|ビール|チューハイ|ハイボール|お酒|ワイン|焼酎|日本酒|醤油|しょうゆ|みりん|料理酒|砂糖|塩|味噌|みそ|酢|お酢|ポン酢|めんつゆ|白だし|だしの素|ほんだし|コンソメ|鶏ガラスープ|ウェイパー|マヨネーズ|ケチャップ|ソース|ウスターソース|中濃ソース|お好みソース|オイスターソース|焼肉のタレ|ドレッシング|サラダ油|オリーブオイル|ごま油|ラー油|わさび|からし|こしょう|胡椒|塩こしょう|七味|一味|山椒|スパイス|小麦粉|薄力粉|強力粉|片栗粉|パン粉|お好み焼き粉|たこ焼き粉|天ぷら粉|ホットケーキミックス|カレールー|カレー粉|シチュールー|ハヤシライス|パスタ|スパゲッティ|マカロニ|うどん|そば|そうめん|ラーメン|焼きそば|カップ麺|カップラーメン|インスタントラーメン|春雨|ビーフン|餅|お餅|海苔|のり|味付け海苔|わかめ|乾燥わかめ|ひじき|昆布|かつお節|鰹節|ふりかけ|お茶漬け|ごま|すりごま|いりごま|梅干し|漬物|たくあん|キムチ|福神漬け|缶詰|ツナ缶|シーチキン|サバ缶|トマト缶|コーン缶|あずき|冷凍食品|冷凍餃子|冷凍うどん|アイス|アイスクリーム|お菓子|おやつ|チョコ|チョコレート|ポテチ|ポテトチップス|せんべい|クッキー|ビスケット|グミ|ガム|飴|キャンディ|ナッツ|ゼリー|プリン|ケーキ|ジャム|はちみつ|メープルシロップ|シリアル|フルグラ|オートミール|プロテイン|トイレットペーパー|ティッシュ|ボックスティッシュ|ポケットティッシュ|キッチンペーパー|ペーパータオル|ウェットティッシュ|おしりふき|除菌シート|洗剤|洗濯洗剤|食器用洗剤|おしゃれ着洗剤|食洗機用洗剤|柔軟剤|漂白剤|ワイドハイター|ハイター|オキシクリーン|カビキラー|お風呂洗剤|バスマジックリン|トイレ洗剤|トイレマジックリン|トイレスタンプ|クイックルワイパー|フローリングシート|コロコロ|粘着テープ|激落ちくん|メラミンスポンジ|スポンジ|たわし|ブラシ|ゴミ袋|ごみ袋|指定ゴミ袋|水切りネット|排水口ネット|三角コーナー|ラップ|サランラップ|クレラップ|アルミホイル|クッキングシート|ジップロック|フリーザーバッグ|アイラップ|ポリ袋|ビニール袋|レジ袋|割り箸|紙コップ|紙皿|ストロー|爪楊枝|お弁当カップ|シャンプー|リンス|コンディショナー|トリートメント|ヘアオイル|スタイリング剤|ワックス|ケープ|ボディソープ|石鹸|固形石鹸|ハンドソープ|キレイキレイ|洗顔|洗顔フォーム|クレンジング|メイク落とし|化粧水|乳液|美容液|オールインワン|フェイスパック|パック|クリーム|ハンドクリーム|ボディクリーム|ワセリン|リップ|リップクリーム|日焼け止め|制汗剤|デオドラント|汗拭きシート|入浴剤|バブ|きき湯|歯磨き粉|歯みがき粉|歯ブラシ|電動歯ブラシ替え|フロス|糸ようじ|歯間ブラシ|マウスウォッシュ|モンダミン|リステリン|綿棒|コットン|爪切り|毛抜き|カミソリ|替刃|シェービングフォーム|生理用品|ナプキン|おりものシート|タンポン|オムツ|おむつ|パンツおむつ|粉ミルク|液体ミルク|離乳食|ベビーフード|麦茶パック|マスク|不織布マスク|絆創膏|バンドエイド|キズパワーパッド|消毒液|マキロン|湿布|目薬|風邪薬|頭痛薬|ロキソニン|バファリン|イブ|胃薬|整腸剤|ビオフェルミン|のど飴|トローチ|体温計|消臭剤|芳香剤|ファブリーズ|リセッシュ|消臭力|防虫剤|ムシューダ|除湿剤|水とりぞうさん|虫除け|殺虫剤|ゴキジェット|蚊取り線香|カイロ|ホッカイロ|貼るカイロ|保冷剤|電池|乾電池|単1電池|単2電池|単3電池|単4電池|ボタン電池|電球|LED電球|蛍光灯|延長コード|充電ケーブル|猫砂|キャットフード|ちゅーる|ドッグフード|ペットシーツ|コピー用紙|ノート|ボールペン|シャーペン|消しゴム|のり|セロハンテープ|ガムテープ|養生テープ|瞬間接着剤|封筒|切手)$/;
+
+export function isNaturalShoppingItemTitle(rawTitle: string): boolean {
+  const s = (rawTitle || '').trim();
+  if (!s || s.length > 28) return false;
+  if (NON_SHOPPING_ACTION_REGEX.test(s)) return false;
+
+  // 数量・単位・補足（例: "牛乳 2本", "卵 1パック", "シャンプー 詰め替え", "お米 5kg"）を除いたコア品名で判定
+  const stripped = s
+    .replace(/[\(（][^)）]*[\)）]/g, '')
+    .replace(/(?:\s+|×|x|X)*(?:\d+|[一二三四五六七八九十]+)\s*(?:個|本|袋|箱|パック|玉|束|枚|組|セット|缶|瓶|丁|切れ|g|kg|ml|L|リットル)$/i, '')
+    .replace(/\s*(?:詰め替え(?:用)?|詰替(?:用)?|つめかえ(?:用)?|本体|大容量|特大|大|小|徳用)$/i, '')
+    .trim();
+
+  // 複数アイテム（例: "牛乳、卵" や "牛乳と卵"）のすべてが辞書に一致する場合も買い物判定
+  const parts = stripped
+    .split(/[、,，／/\s]+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return false;
+  return parts.every((part) => NATURAL_SHOPPING_ITEM_REGEX.test(part));
+}
+
 /**
- * Google Tasks (ToDoリスト) または Googleカレンダー（Gemini音声入力等）から届いたタイトル・メモが
- * 「🛒買い物リスト」項目かどうかを自動判定し、プレフィックスを除去した品名を返す。
- * 例: "買い物 牛乳" / "買う：卵" / "🛒 パン" / "洗剤を買う" / "ティッシュ（買い物）" -> { isShopping: true, cleanTitle: "牛乳" ... }
+ * Google Tasks (ToDoリスト) または Googleカレンダー（Gemini音声入力等）から届いたタイトル・メモ・リスト名が
+ * 「🛒買い物タスク」項目かどうかを自動判定し、プレフィックスを除去した品名を返す。
+ * - Google Tasks 側（allowNaturalDictionary: true）ではキーワード無しの「牛乳」「ティッシュ」等も自動認識！
  */
 export function detectShoppingItemFromRemote(
   rawTitle?: string | null,
-  rawMemo?: string | null
+  rawMemo?: string | null,
+  options?: { allowNaturalDictionary?: boolean; taskListTitle?: string | null }
 ): { isShopping: boolean; cleanTitle: string; cleanMemo?: string } {
   const trimmedTitle = (rawTitle || '').trim();
   const trimmedMemo = (rawMemo || '').trim();
+  const listTitle = (options?.taskListTitle || '').trim();
   const cleanMemo =
     trimmedMemo
       .replace(/\n?\[PAIRCAL_SHOPPING:[^\]]*\]/g, '')
@@ -1400,6 +1434,8 @@ export function detectShoppingItemFromRemote(
   const hasMemoTag =
     /\[PAIRCAL_SHOPPING:/i.test(trimmedMemo) ||
     /(?:^|\s)#買い物(?:リスト)?(?=\s|$)|【買い物(?:リスト)?】|\[買い物(?:リスト)?\]/i.test(trimmedMemo);
+  const isShoppingListName =
+    Boolean(listTitle) && /買い物|買う|購入|ショッピング|shopping|ほしい物|欲しい物/i.test(listTitle);
 
   let itemTitle = trimmedTitle;
   let matchedByTitle = false;
@@ -1441,7 +1477,12 @@ export function detectShoppingItemFromRemote(
     }
   }
 
-  const isShopping = matchedByTitle || hasMemoTag;
+  // 4. キーワード無しでも Google ToDoリストに入った日用品・食品・定番品名を自動判定
+  if (!matchedByTitle && options?.allowNaturalDictionary && isNaturalShoppingItemTitle(itemTitle)) {
+    matchedByTitle = true;
+  }
+
+  const isShopping = matchedByTitle || hasMemoTag || isShoppingListName;
   return {
     isShopping,
     cleanTitle: itemTitle || trimmedTitle || '(無題の買い物)',
@@ -2550,7 +2591,10 @@ export async function syncWithGoogleCalendar(
           }
         }
 
-        const shopTaskDet = detectShoppingItemFromRemote(remTask.title, remTask.memo);
+        const shopTaskDet = detectShoppingItemFromRemote(remTask.title, remTask.memo, {
+          allowNaturalDictionary: true,
+          taskListTitle: remTask.googleTaskListTitle,
+        });
         const isShoppingTask =
           shopTaskDet.isShopping || Boolean(matchedLocal?.isShoppingItem);
         const cleanTaskTitle = isShoppingTask
@@ -2706,7 +2750,7 @@ export async function syncWithGoogleCalendar(
   };
   saveGoogleCalendarSyncConfig(updatedGcalConfig);
 
-  const nextStore: CalendarDataStore = {
+  const rawNextStore: CalendarDataStore = {
     ...store,
     metadata: {
       ...store.metadata,
@@ -2717,6 +2761,7 @@ export async function syncWithGoogleCalendar(
     events: nextEvents,
     updatedAt: nowIso,
   };
+  const { nextStore } = rolloverUnfinishedShoppingTasks(rawNextStore);
 
   const parts: string[] = [];
   if (totalImported > 0) parts.push(`Googleから+${totalImported}件取込`);

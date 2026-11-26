@@ -29,6 +29,7 @@ import {
   isEventVisibleToPartner,
   isShiftConsideredHoliday,
   LEGACY_DEFAULT_STAMP_IDS,
+  rolloverUnfinishedShoppingTasks,
 } from './utils/presets';
 import { hashPasscode } from './utils/crypto';
 import {
@@ -672,7 +673,7 @@ export const App: React.FC = () => {
         hasRenamedToYuuto ||
         shiftsRepaired;
 
-      const nextStore: CalendarDataStore = {
+      const rawInitialStore: CalendarDataStore = {
         ...loaded,
         metadata: nextMetadata || loaded.metadata,
         shifts: nextShifts,
@@ -682,6 +683,9 @@ export const App: React.FC = () => {
         stamps: nextStamps,
         updatedAt: hasAnyPresetChange ? nowIso : loaded.updatedAt || nowIso,
       };
+      const rolledInitial = rolloverUnfinishedShoppingTasks(rawInitialStore);
+      const nextStore = rolledInitial.nextStore;
+      const didRolloverOnLoad = rolledInitial.rolledCount > 0;
 
       if (shouldClearAll) {
         localStorage.setItem(CLEAR_SHIFTS_AND_EVENTS_FLAG, '1');
@@ -708,7 +712,7 @@ export const App: React.FC = () => {
 
       // 合言葉が未入力の場合（初回起動・未共有端末）もローカル保存済みの予定・シフトは保持したまま起動
       if (!currentKeyword) {
-        if (shouldClearAll || hasAnyPresetChange) {
+        if (shouldClearAll || hasAnyPresetChange || didRolloverOnLoad) {
           await saveLocalStore(nextStore, activeSessionPass || undefined);
         }
         setStore(nextStore);
@@ -726,7 +730,7 @@ export const App: React.FC = () => {
         return;
       }
 
-      if (shouldClearAll || hasAnyPresetChange) {
+      if (shouldClearAll || hasAnyPresetChange || didRolloverOnLoad) {
         await saveLocalStore(nextStore, activeSessionPass || undefined);
       }
 
@@ -752,8 +756,9 @@ export const App: React.FC = () => {
             activeSessionPass || undefined
           );
           if (mounted) {
-            // 起動中の操作で入力されたシフト等を上書きしないよう、最新の latestStoreRef.current と差分マージ
-            currentWorkingStore = mergeCalendarStores(latestStoreRef.current, mergedStore);
+            // 起動中の操作で入力されたシフト等を上書きしないよう、最新の latestStoreRef.current と差分マージ＋未完了買い物タスクの翌日自動繰越
+            const rawMerged = mergeCalendarStores(latestStoreRef.current, mergedStore);
+            currentWorkingStore = rolloverUnfinishedShoppingTasks(rawMerged).nextStore;
             setStore(currentWorkingStore);
             await saveLocalStore(currentWorkingStore, activeSessionPass || undefined);
             if (currentWorkingStore.metadata?.googleCalendarSyncConfig) {
@@ -843,16 +848,17 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // 📸 起動時のお気に入り写真・ウェルカム画面自動表示
+  // 📸 起動時のお気に入り写真・今日の予定＆やることリスト ポップアップ自動表示
   const hasCheckedWelcomeLaunchRef = useRef(false);
   useEffect(() => {
     if (!isLoaded || hasCheckedWelcomeLaunchRef.current) return;
     hasCheckedWelcomeLaunchRef.current = true;
 
     const welcomeCfg = store.metadata?.welcomeImageConfig;
-    if (welcomeCfg && welcomeCfg.enabled && welcomeCfg.dataUrl) {
+    const isWelcomeEnabled = welcomeCfg ? welcomeCfg.enabled : true;
+    if (isWelcomeEnabled) {
       const todayStr = getLocalTodayStr();
-      if (welcomeCfg.lastShownDate !== todayStr) {
+      if (welcomeCfg?.lastShownDate !== todayStr) {
         openWelcomeModal();
       }
     }
@@ -988,10 +994,15 @@ export const App: React.FC = () => {
     syncConfig,
   ]);
 
-  // 画面復帰時（Googleタスクアプリや別タブから戻ったとき等）に10秒間隔で自動同期
+  // 画面復帰時（日付が変わった翌朝や別タブから戻ったとき等）に未完了の買い物タスクを今日へ自動繰越＋Google同期
   useEffect(() => {
     if (!isLoaded) return;
     const triggerFocusSync = () => {
+      const rolled = rolloverUnfinishedShoppingTasks(latestStoreRef.current);
+      if (rolled.rolledCount > 0) {
+        setStore(rolled.nextStore);
+        void saveLocalStore(rolled.nextStore, sessionPassword || undefined);
+      }
       const nowMs = Date.now();
       if (nowMs - lastFocusGoogleSyncAtRef.current < 10_000) return;
       lastFocusGoogleSyncAtRef.current = nowMs;
@@ -2728,6 +2739,7 @@ export const App: React.FC = () => {
             };
             void commitStore(nextStore);
           }}
+          onToggleTaskComplete={handleToggleTaskComplete}
         />
       )}
 

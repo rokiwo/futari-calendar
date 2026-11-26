@@ -849,5 +849,48 @@ export function isEventVisibleToPartner(ev: ScheduleEvent, activePartner: Partne
   return !priv || priv === activePartner;
 }
 
+/**
+ * 未完了の「🛒買い物タスク」で日付が今日より前（または未設定）のものを自動的に今日（todayStr）へ繰り越す。
+ * - 未来の買う日が指定されている買い物タスク（ev.date > todayStr）はその指定日のまま維持する。
+ * - その日にクリアできなかった買い物タスクは翌日以降アプリを開いた時点で自動的に今日へ移動する。
+ */
+export function rolloverUnfinishedShoppingTasks(
+  store: CalendarDataStore,
+  todayStr = getLocalTodayStr()
+): { nextStore: CalendarDataStore; rolledCount: number } {
+  let rolledCount = 0;
+  const nowIso = new Date().toISOString();
+  const nextEvents: Record<string, ScheduleEvent> = { ...(store.events || {}) };
+
+  for (const [id, ev] of Object.entries(nextEvents)) {
+    if (!ev || ev.deletedAt || !ev.isShoppingItem || ev.isCompleted) continue;
+    if (!ev.date || ev.date < todayStr) {
+      nextEvents[id] = {
+        ...ev,
+        isTask: true,
+        isShoppingItem: true,
+        categoryId: 'shared',
+        privateFor: undefined,
+        date: todayStr,
+        updatedAt: nowIso,
+      };
+      rolledCount++;
+    }
+  }
+
+  if (rolledCount === 0) {
+    return { nextStore: store, rolledCount: 0 };
+  }
+
+  return {
+    nextStore: {
+      ...store,
+      events: nextEvents,
+      updatedAt: nowIso,
+    },
+    rolledCount,
+  };
+}
+
 
 

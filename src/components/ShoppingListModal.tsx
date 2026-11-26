@@ -505,15 +505,15 @@ export const ShoppingListModal: React.FC<ShoppingListModalProps> = ({
               </summary>
               <div className="px-3 pb-3 pt-1.5 border-t border-emerald-200/60 text-[11px] text-stone-700 space-y-1 leading-relaxed">
                 <p>
-                  思いついたときにスマホの <strong>Gemini</strong> にこう話しかけてください：
+                  スマホの <strong>Gemini</strong> にキーワードなしでそのまま話しかけてOKです：
                 </p>
                 <div className="p-2 rounded-xl bg-white border border-emerald-200 font-extrabold text-emerald-900 text-[11px]">
-                  🗣️「ToDoリストに『買い物 牛乳』を追加して」
+                  🗣️「ToDoリストに牛乳を追加して」
                   <br />
-                  🗣️「『買う ティッシュ』をToDoリストに追加して」
+                  🗣️「ティッシュ 2箱をToDoに追加して」
                 </div>
                 <p className="text-[10px] text-stone-500">
-                  ※先頭に「<strong>買い物</strong>」や「<strong>買う</strong>」が付いたToDo（またはカレンダー予定）は、自動的にこの買い物リストへ振り分けられます！
+                  ※食品・日用品などはキーワード無しで自動判別して買い物タスク（夫婦共有）に入ります！珍しい品名の場合は「買う 〇〇」と言うか、タスク画面の🛒ボタンで1タップ切替できます。
                 </p>
               </div>
             </details>
