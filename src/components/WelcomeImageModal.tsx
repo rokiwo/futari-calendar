@@ -465,28 +465,68 @@ export const WelcomeImageModal: React.FC<WelcomeImageModalProps> = ({
                         <ShoppingCart className="w-3 h-3" />
                         <span>🛒 買い物タスク（👫夫婦共有・{todayShoppingTasks.length}件）</span>
                       </div>
-                      {todayShoppingTasks.map((t) => (
-                        <div
-                          key={t.id}
-                          className="w-full text-left flex items-center gap-2 px-2 py-1.5 rounded-xl bg-[#F4FBF8] border border-emerald-200/80"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => onToggleTaskComplete && onToggleTaskComplete(t.id)}
-                            className="p-1 -m-1 rounded-lg hover:bg-emerald-100 active:scale-90 transition-all shrink-0"
-                            title="買ったチェックを入れる"
-                            aria-label="買ったチェックを入れる"
+                      {todayShoppingTasks.map((t) => {
+                        const shopCatId =
+                          t.shoppingCategory ||
+                          (/牛乳|卵|たまご|パン|米|肉|魚|野菜|納豆|豆腐|チーズ|バター|お茶|水|醤油|味噌|七味|鰹節|チョコ|お菓子/.test(t.title)
+                            ? 'food'
+                            : /ペーパー|ティッシュ|洗剤|ブライト|柔軟剤|シャンプー|歯磨き|化粧水|ゴミ袋|ラップ|スポンジ|マスク/.test(t.title)
+                            ? 'daily'
+                            : 'other');
+                        const shopCatBadge =
+                          shopCatId === 'food'
+                            ? { label: '🥦 食材', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
+                            : shopCatId === 'daily'
+                            ? { label: '🧻 日用品', cls: 'bg-sky-50 text-sky-700 border-sky-200' }
+                            : { label: '🎁 ほしい物', cls: 'bg-purple-50 text-purple-700 border-purple-200' };
+                        const shopCreator = store.metadata.partners[t.createdBy || 'partnerA'];
+                        return (
+                          <div
+                            key={t.id}
+                            className="w-full text-left flex items-start gap-2 px-2.5 py-2 rounded-xl bg-[#F4FBF8] border border-emerald-200/80"
                           >
-                            <Square className="w-4 h-4 text-emerald-500" />
-                          </button>
-                          <span className="font-extrabold text-xs text-stone-800 truncate flex-1">
-                            🛒 {t.title}
-                          </span>
-                          <span className="text-[10px] font-extrabold text-emerald-800 bg-emerald-100/80 px-1.5 py-0.2 rounded truncate max-w-[90px] shrink-0">
-                            {t.memo?.trim() || '1個'}
-                          </span>
-                        </div>
-                      ))}
+                            <button
+                              type="button"
+                              onClick={() => onToggleTaskComplete && onToggleTaskComplete(t.id)}
+                              className="mt-0.5 p-1 -m-1 rounded-lg hover:bg-emerald-100 active:scale-90 transition-all shrink-0"
+                              title="買ったチェックを入れる"
+                              aria-label="買ったチェックを入れる"
+                            >
+                              <Square className="w-4 h-4 text-emerald-500" />
+                            </button>
+                            <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+                              {/* 1行目：商品名・種別・個数（未指定は1個） */}
+                              <div className="w-full flex items-center gap-1.5 flex-wrap">
+                                <span className="font-extrabold text-xs text-stone-800 break-words">
+                                  🛒 {t.title}
+                                </span>
+                                <span className={`text-[9px] px-1.5 py-0.2 rounded-md font-bold border shrink-0 ${shopCatBadge.cls}`}>
+                                  {shopCatBadge.label}
+                                </span>
+                                <span className="text-[10px] font-extrabold text-emerald-800 bg-emerald-100/80 px-1.5 py-0.2 rounded shrink-0">
+                                  {t.memo?.trim() || '1個'}
+                                </span>
+                              </div>
+                              {/* 2行目：買う日 */}
+                              <div className="w-full text-[10px] font-bold text-stone-600 flex items-center gap-1">
+                                {t.shoppingHasDate && t.date ? (
+                                  <span className="px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 font-extrabold">
+                                    📅 買う日：{Number(t.date.split('-')[1])}/{Number(t.date.split('-')[2])}
+                                  </span>
+                                ) : (
+                                  <span className="text-stone-500">📅 買う日：指定なし</span>
+                                )}
+                              </div>
+                              {/* 3行目：誰が登録したか */}
+                              <div className="w-full text-[10px] font-bold text-stone-400 flex items-center gap-1">
+                                <span>
+                                  {shopCreator ? `${shopCreator.avatar} ${shopCreator.name} が登録` : '登録者：不明'}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>

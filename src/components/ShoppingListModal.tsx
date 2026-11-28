@@ -670,35 +670,35 @@ export const ShoppingListModal: React.FC<ShoppingListModalProps> = ({
                   return (
                     <div
                       key={item.id}
-                      className="flex items-center justify-between gap-2 p-3 rounded-2xl bg-white border border-stone-200/90 hover:border-emerald-300 shadow-2xs transition-all"
+                      className="flex items-start justify-between gap-2 p-3 rounded-2xl bg-white border border-stone-200/90 hover:border-emerald-300 shadow-2xs transition-all"
                     >
-                      <div className="flex-1 flex items-center gap-2.5 text-left min-w-0">
+                      <div className="flex-1 flex items-start gap-2.5 text-left min-w-0">
                         <button
                           type="button"
                           onClick={() => onToggleTaskComplete(item.id)}
-                          className="p-1 -m-1 rounded-lg hover:bg-emerald-50 active:scale-90 transition-all shrink-0"
+                          className="mt-0.5 p-1 -m-1 rounded-lg hover:bg-emerald-50 active:scale-90 transition-all shrink-0"
                           title="買ったチェックを入れる"
                           aria-label="買ったチェックを入れる"
                         >
                           <Square className="w-5 h-5 text-emerald-500" />
                         </button>
-                        <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-col gap-1 min-w-0 flex-1">
                           {/* 1行目：商品名・種別・個数/備考（未指定は1個） */}
-                          <div className="flex items-center gap-1.5 flex-wrap">
+                          <div className="w-full flex items-center gap-1.5 flex-wrap">
                             <span className="font-black text-stone-800 text-sm break-words">
                               {item.title}
                             </span>
                             <span
-                              className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${catBadge.badgeClass}`}
+                              className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold border shrink-0 ${catBadge.badgeClass}`}
                             >
                               {catBadge.icon} {catBadge.shortLabel}
                             </span>
-                            <span className="px-1.5 py-0.5 rounded-md text-[10px] font-extrabold bg-emerald-50 text-emerald-800 border border-emerald-200/70">
+                            <span className="px-1.5 py-0.5 rounded-md text-[10px] font-extrabold bg-emerald-50 text-emerald-800 border border-emerald-200/70 shrink-0">
                               {item.memo?.trim() || '1個'}
                             </span>
                           </div>
                           {/* 2行目：買う日 */}
-                          <div className="text-[11px] font-bold text-stone-600 flex items-center gap-1">
+                          <div className="w-full text-[11px] font-bold text-stone-600 flex items-center gap-1">
                             {item.shoppingHasDate && item.date ? (
                               <span className="px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 font-extrabold text-[10px]">
                                 📅 買う日：{Number(item.date.split('-')[1])}/{Number(item.date.split('-')[2])}
@@ -710,7 +710,7 @@ export const ShoppingListModal: React.FC<ShoppingListModalProps> = ({
                             )}
                           </div>
                           {/* 3行目：誰が登録したか */}
-                          <div className="text-[10px] text-stone-400 font-bold flex items-center gap-1">
+                          <div className="w-full text-[10px] text-stone-400 font-bold flex items-center gap-1">
                             <span>
                               {creator ? `${creator.avatar} ${creator.name} が登録` : '登録者：不明'}
                             </span>

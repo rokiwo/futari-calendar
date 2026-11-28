@@ -518,9 +518,9 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
                   : { label: '🎁 ほしい物', cls: 'bg-purple-50 text-purple-700 border-purple-200' };
               const shopCreator = metadata.partners[t.createdBy || 'partnerA'];
               return (
-                <div className="space-y-0.5">
+                <div className="flex flex-col gap-0.5 min-w-0 w-full">
                   {/* 1行目：商品名・種別・個数/備考（未指定は1個） */}
-                  <div className="flex items-center gap-1.5 flex-wrap">
+                  <div className="w-full flex items-center gap-1.5 flex-wrap">
                     <span
                       className={`font-black text-xs sm:text-sm leading-snug break-words ${
                         t.isCompleted ? 'line-through text-stone-400' : 'text-stone-800'
@@ -536,7 +536,7 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
                     </span>
                   </div>
                   {/* 2行目：買う日 */}
-                  <div className="text-[10px] font-bold text-stone-600 flex items-center gap-1.5">
+                  <div className="w-full text-[10px] font-bold text-stone-600 flex items-center gap-1.5">
                     {t.shoppingHasDate && t.date ? (
                       <span className="text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded font-extrabold">
                         📅 買う日：{formatJapaneseDateWithDow(t.date)}
@@ -546,12 +546,9 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
                     )}
                   </div>
                   {/* 3行目：誰が登録したか */}
-                  <div className="text-[10px] font-bold text-stone-400 flex items-center gap-1.5">
+                  <div className="w-full text-[10px] font-bold text-stone-400 flex items-center gap-1.5">
                     <span>
                       {shopCreator ? `${shopCreator.avatar} ${shopCreator.name} が登録` : '登録者：不明'}
-                    </span>
-                    <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-800 font-extrabold">
-                      👫 夫婦共有
                     </span>
                   </div>
                 </div>
