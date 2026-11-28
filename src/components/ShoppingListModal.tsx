@@ -682,7 +682,8 @@ export const ShoppingListModal: React.FC<ShoppingListModalProps> = ({
                         >
                           <Square className="w-5 h-5 text-emerald-500" />
                         </button>
-                        <div className="min-w-0 flex-1">
+                        <div className="min-w-0 flex-1 space-y-1">
+                          {/* 1行目：商品名・種別・個数/備考（未指定は1個） */}
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="font-black text-stone-800 text-sm break-words">
                               {item.title}
@@ -692,26 +693,28 @@ export const ShoppingListModal: React.FC<ShoppingListModalProps> = ({
                             >
                               {catBadge.icon} {catBadge.shortLabel}
                             </span>
-                            {item.shoppingHasDate && item.date && (
-                              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200">
-                                📅 {Number(item.date.split('-')[1])}/{Number(item.date.split('-')[2])}に買う
+                            <span className="px-1.5 py-0.5 rounded-md text-[10px] font-extrabold bg-emerald-50 text-emerald-800 border border-emerald-200/70">
+                              {item.memo?.trim() || '1個'}
+                            </span>
+                          </div>
+                          {/* 2行目：買う日 */}
+                          <div className="text-[11px] font-bold text-stone-600 flex items-center gap-1">
+                            {item.shoppingHasDate && item.date ? (
+                              <span className="px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 font-extrabold text-[10px]">
+                                📅 買う日：{Number(item.date.split('-')[1])}/{Number(item.date.split('-')[2])}
+                              </span>
+                            ) : (
+                              <span className="text-[10px] text-stone-500 font-bold">
+                                📅 買う日：指定なし
                               </span>
                             )}
                           </div>
-                          {(item.memo || creator) && (
-                            <div className="text-[11px] text-stone-500 flex items-center gap-2 mt-0.5 flex-wrap">
-                              {item.memo && (
-                                <span className="font-bold text-emerald-800 bg-emerald-50 px-1.5 py-0.2 rounded">
-                                  📝 {item.memo}
-                                </span>
-                              )}
-                              {creator && (
-                                <span className="text-[10px] text-stone-400">
-                                  {creator.avatar} {creator.name}
-                                </span>
-                              )}
-                            </div>
-                          )}
+                          {/* 3行目：誰が登録したか */}
+                          <div className="text-[10px] text-stone-400 font-bold flex items-center gap-1">
+                            <span>
+                              {creator ? `${creator.avatar} ${creator.name} が登録` : '登録者：不明'}
+                            </span>
+                          </div>
                         </div>
                       </div>
 

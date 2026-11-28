@@ -482,11 +482,9 @@ export const WelcomeImageModal: React.FC<WelcomeImageModalProps> = ({
                           <span className="font-extrabold text-xs text-stone-800 truncate flex-1">
                             🛒 {t.title}
                           </span>
-                          {t.memo && (
-                            <span className="text-[10px] font-bold text-emerald-700 truncate max-w-[90px]">
-                              {t.memo}
-                            </span>
-                          )}
+                          <span className="text-[10px] font-extrabold text-emerald-800 bg-emerald-100/80 px-1.5 py-0.2 rounded truncate max-w-[90px] shrink-0">
+                            {t.memo?.trim() || '1個'}
+                          </span>
                         </div>
                       ))}
                     </div>

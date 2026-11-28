@@ -502,43 +502,95 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
             )}
           </button>
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span
-                className={`font-black text-xs sm:text-sm leading-snug break-words ${
-                  t.isCompleted ? 'line-through text-stone-400' : 'text-stone-800'
-                }`}
-              >
-                {isShop ? `🛒 ${t.title}` : t.title}
-              </span>
-              {isShop ? (
-                <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-800 font-extrabold shrink-0">
-                  👫 夫婦共有
-                </span>
-              ) : (
-                <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-purple-50 text-purple-700 font-extrabold shrink-0">
-                  🔒 自分のみ
-                </span>
-              )}
-            </div>
-            {(showDateBadge || t.startTime || t.memo || t.googleTaskSynced || t.googleTaskId) && (
-              <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] font-bold text-stone-500">
-                {showDateBadge && (
-                  <span className="text-rose-600 bg-rose-50 px-1.5 py-0.2 rounded font-extrabold">
-                    {formatJapaneseDateWithDow(t.date)}
+            {isShop ? (() => {
+              const shopCatId =
+                t.shoppingCategory ||
+                (/牛乳|卵|たまご|パン|米|肉|魚|野菜|納豆|豆腐|チーズ|バター|お茶|水|醤油|味噌|七味|鰹節|チョコ|お菓子/.test(t.title)
+                  ? 'food'
+                  : /ペーパー|ティッシュ|洗剤|ブライト|柔軟剤|シャンプー|歯磨き|化粧水|ゴミ袋|ラップ|スポンジ|マスク/.test(t.title)
+                  ? 'daily'
+                  : 'other');
+              const shopCatBadge =
+                shopCatId === 'food'
+                  ? { label: '🥦 食材', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
+                  : shopCatId === 'daily'
+                  ? { label: '🧻 日用品', cls: 'bg-sky-50 text-sky-700 border-sky-200' }
+                  : { label: '🎁 ほしい物', cls: 'bg-purple-50 text-purple-700 border-purple-200' };
+              const shopCreator = metadata.partners[t.createdBy || 'partnerA'];
+              return (
+                <div className="space-y-0.5">
+                  {/* 1行目：商品名・種別・個数/備考（未指定は1個） */}
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span
+                      className={`font-black text-xs sm:text-sm leading-snug break-words ${
+                        t.isCompleted ? 'line-through text-stone-400' : 'text-stone-800'
+                      }`}
+                    >
+                      🛒 {t.title}
+                    </span>
+                    <span className={`text-[9px] px-1.5 py-0.2 rounded-md font-bold border shrink-0 ${shopCatBadge.cls}`}>
+                      {shopCatBadge.label}
+                    </span>
+                    <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-emerald-100/80 text-emerald-900 font-extrabold shrink-0">
+                      {t.memo?.trim() || '1個'}
+                    </span>
+                  </div>
+                  {/* 2行目：買う日 */}
+                  <div className="text-[10px] font-bold text-stone-600 flex items-center gap-1.5">
+                    {t.shoppingHasDate && t.date ? (
+                      <span className="text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded font-extrabold">
+                        📅 買う日：{formatJapaneseDateWithDow(t.date)}
+                      </span>
+                    ) : (
+                      <span className="text-stone-500">📅 買う日：指定なし</span>
+                    )}
+                  </div>
+                  {/* 3行目：誰が登録したか */}
+                  <div className="text-[10px] font-bold text-stone-400 flex items-center gap-1.5">
+                    <span>
+                      {shopCreator ? `${shopCreator.avatar} ${shopCreator.name} が登録` : '登録者：不明'}
+                    </span>
+                    <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-800 font-extrabold">
+                      👫 夫婦共有
+                    </span>
+                  </div>
+                </div>
+              );
+            })() : (
+              <>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span
+                    className={`font-black text-xs sm:text-sm leading-snug break-words ${
+                      t.isCompleted ? 'line-through text-stone-400' : 'text-stone-800'
+                    }`}
+                  >
+                    {t.title}
                   </span>
-                )}
-                {t.startTime && (
-                  <span className="text-purple-700 bg-purple-50 px-1.5 py-0.2 rounded font-extrabold">
-                    ⏰ {t.startTime}
+                  <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-purple-50 text-purple-700 font-extrabold shrink-0">
+                    🔒 自分のみ
                   </span>
+                </div>
+                {(showDateBadge || t.startTime || t.memo || t.googleTaskSynced || t.googleTaskId) && (
+                  <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] font-bold text-stone-500">
+                    {showDateBadge && (
+                      <span className="text-rose-600 bg-rose-50 px-1.5 py-0.2 rounded font-extrabold">
+                        {formatJapaneseDateWithDow(t.date)}
+                      </span>
+                    )}
+                    {t.startTime && (
+                      <span className="text-purple-700 bg-purple-50 px-1.5 py-0.2 rounded font-extrabold">
+                        ⏰ {t.startTime}
+                      </span>
+                    )}
+                    {(t.googleTaskSynced || t.googleTaskId) && (
+                      <span className="bg-emerald-50 text-emerald-700 px-1.5 py-0.2 rounded font-extrabold">
+                        ✓ Googleタスク
+                      </span>
+                    )}
+                    {t.memo && <span className="text-stone-500 truncate">📝 {t.memo}</span>}
+                  </div>
                 )}
-                {(t.googleTaskSynced || t.googleTaskId) && (
-                  <span className="bg-emerald-50 text-emerald-700 px-1.5 py-0.2 rounded font-extrabold">
-                    ✓ Googleタスク
-                  </span>
-                )}
-                {t.memo && <span className="text-stone-500 truncate">📝 {t.memo}</span>}
-              </div>
+              </>
             )}
           </div>
         </div>
