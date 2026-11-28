@@ -683,7 +683,7 @@ export const ShoppingListModal: React.FC<ShoppingListModalProps> = ({
                           <Square className="w-5 h-5 text-emerald-500" />
                         </button>
                         <div className="flex flex-col gap-1 min-w-0 flex-1">
-                          {/* 1行目：商品名・種別・個数/備考（未指定は1個） */}
+                          {/* 1行目：商品名・種別 */}
                           <div className="w-full flex items-center gap-1.5 flex-wrap">
                             <span className="font-black text-stone-800 text-sm break-words">
                               {item.title}
@@ -693,11 +693,14 @@ export const ShoppingListModal: React.FC<ShoppingListModalProps> = ({
                             >
                               {catBadge.icon} {catBadge.shortLabel}
                             </span>
-                            <span className="px-1.5 py-0.5 rounded-md text-[10px] font-extrabold bg-emerald-50 text-emerald-800 border border-emerald-200/70 shrink-0">
+                          </div>
+                          {/* 2行目：個数（未指定は1個） */}
+                          <div className="w-full flex items-center">
+                            <span className="px-1.5 py-0.5 rounded-md text-[10px] font-extrabold bg-emerald-50 text-emerald-800 border border-emerald-200/70">
                               {item.memo?.trim() || '1個'}
                             </span>
                           </div>
-                          {/* 2行目：買う日 */}
+                          {/* 3行目：買う日 */}
                           <div className="w-full text-[11px] font-bold text-stone-600 flex items-center gap-1">
                             {item.shoppingHasDate && item.date ? (
                               <span className="px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 font-extrabold text-[10px]">
@@ -709,7 +712,7 @@ export const ShoppingListModal: React.FC<ShoppingListModalProps> = ({
                               </span>
                             )}
                           </div>
-                          {/* 3行目：誰が登録したか */}
+                          {/* 4行目：誰が登録したか */}
                           <div className="w-full text-[10px] text-stone-400 font-bold flex items-center gap-1">
                             <span>
                               {creator ? `${creator.avatar} ${creator.name} が登録` : '登録者：不明'}

@@ -519,7 +519,7 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
               const shopCreator = metadata.partners[t.createdBy || 'partnerA'];
               return (
                 <div className="flex flex-col gap-0.5 min-w-0 w-full">
-                  {/* 1行目：商品名・種別・個数/備考（未指定は1個） */}
+                  {/* 1行目：商品名・種別 */}
                   <div className="w-full flex items-center gap-1.5 flex-wrap">
                     <span
                       className={`font-black text-xs sm:text-sm leading-snug break-words ${
@@ -531,11 +531,14 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
                     <span className={`text-[9px] px-1.5 py-0.2 rounded-md font-bold border shrink-0 ${shopCatBadge.cls}`}>
                       {shopCatBadge.label}
                     </span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-emerald-100/80 text-emerald-900 font-extrabold shrink-0">
+                  </div>
+                  {/* 2行目：個数（未指定は1個） */}
+                  <div className="w-full flex items-center">
+                    <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-emerald-100/80 text-emerald-900 font-extrabold">
                       {t.memo?.trim() || '1個'}
                     </span>
                   </div>
-                  {/* 2行目：買う日 */}
+                  {/* 3行目：買う日 */}
                   <div className="w-full text-[10px] font-bold text-stone-600 flex items-center gap-1.5">
                     {t.shoppingHasDate && t.date ? (
                       <span className="text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded font-extrabold">
@@ -545,7 +548,7 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
                       <span className="text-stone-500">📅 買う日：指定なし</span>
                     )}
                   </div>
-                  {/* 3行目：誰が登録したか */}
+                  {/* 4行目：誰が登録したか */}
                   <div className="w-full text-[10px] font-bold text-stone-400 flex items-center gap-1.5">
                     <span>
                       {shopCreator ? `${shopCreator.avatar} ${shopCreator.name} が登録` : '登録者：不明'}
