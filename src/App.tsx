@@ -1586,17 +1586,20 @@ export const App: React.FC = () => {
   const handleSaveEvent = useCallback(
     (ev: ScheduleEvent) => {
       const curStore = latestStoreRef.current;
+      const stampedEv: ScheduleEvent = ev.isTask
+        ? { ...ev, googleTaskSynced: false }
+        : { ...ev, googleCalSynced: false };
       const nextStore: CalendarDataStore = {
         ...curStore,
         events: {
           ...curStore.events,
-          [ev.id]: ev,
+          [stampedEv.id]: stampedEv,
         },
       };
       void commitStore(nextStore, true, true);
-      const [, m, d] = ev.date.split('-').map(Number);
+      const [, m, d] = stampedEv.date.split('-').map(Number);
       showToast(
-        `${ev.isTask ? '✅' : '📅'} ${m}/${d} に「${ev.title}」を登録しました💕`
+        `${stampedEv.isTask ? '✅' : '📅'} ${m}/${d} に「${stampedEv.title}」を登録しました💕`
       );
     },
     [commitStore, showToast]
@@ -1609,7 +1612,9 @@ export const App: React.FC = () => {
       const curStore = latestStoreRef.current;
       const nextEvents = { ...curStore.events };
       for (const ev of evs) {
-        nextEvents[ev.id] = ev;
+        nextEvents[ev.id] = ev.isTask
+          ? { ...ev, googleTaskSynced: false }
+          : { ...ev, googleCalSynced: false };
       }
       void commitStore({ ...curStore, events: nextEvents }, true, true);
       showToast(`✅ ${evs.length}件のタスクを更新しました💕`);
@@ -1617,7 +1622,7 @@ export const App: React.FC = () => {
     [commitStore, showToast]
   );
 
-  // タスクの完了／未完了を1タップ切替（Googleタスクへも双方同期）
+  // タスクの完了／未完了を1タップ切替（Googleタスクへも確実に双方同期）
   const handleToggleTaskComplete = useCallback(
     (eventId: string) => {
       const curStore = latestStoreRef.current;
@@ -1632,6 +1637,7 @@ export const App: React.FC = () => {
           [eventId]: {
             ...existing,
             isCompleted: nextCompleted,
+            googleTaskSynced: false,
             updatedAt: nowIso,
           },
         },

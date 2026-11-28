@@ -266,10 +266,16 @@ export function mergeCalendarStores(
       ...primary,
       googleEventId: primary.googleEventId || secondary.googleEventId,
       googleEventIds: mergedGEventIds,
-      googleCalSynced: Boolean(primary.googleCalSynced || secondary.googleCalSynced),
+      googleCalSynced:
+        primary.googleCalSynced === false
+          ? false
+          : Boolean(primary.googleCalSynced || secondary.googleCalSynced),
       googleTaskId: primary.googleTaskId || secondary.googleTaskId,
       googleTaskListId: primary.googleTaskListId || secondary.googleTaskListId,
-      googleTaskSynced: Boolean(primary.googleTaskSynced || secondary.googleTaskSynced),
+      googleTaskSynced:
+        primary.googleTaskSynced === false
+          ? false
+          : Boolean(primary.googleTaskSynced || secondary.googleTaskSynced),
     };
   }
 
