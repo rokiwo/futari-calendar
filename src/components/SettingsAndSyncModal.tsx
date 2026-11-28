@@ -20,6 +20,7 @@ import {
   RotateCcw,
   ChevronDown,
 } from 'lucide-react';
+import { useSheetSwipeDismiss } from '../utils/useSheetSwipeDismiss';
 import {
   CalendarCategoryId,
   CalendarDataStore,
@@ -52,6 +53,8 @@ import {
 } from '../utils/storage';
 import { getLocalTodayStr } from '../utils/presets';
 import { getDefaultCloudCredentials } from '../utils/defaultCloud';
+import { PushNotificationSettingsCard } from './PushNotificationSettingsCard';
+import { PushNotificationConfig } from '../types/calendar';
 
 interface SettingsAndSyncModalProps {
   store: CalendarDataStore;
@@ -78,6 +81,7 @@ interface SettingsAndSyncModalProps {
   ) => void;
   onUpdateWelcomeImageConfig?: (config: WelcomeImageConfig) => void;
   onPreviewWelcomeImage?: (config: WelcomeImageConfig) => void;
+  onUpdatePushNotificationConfig?: (config: PushNotificationConfig) => void;
   isShared?: boolean;
   onOpenSharedKeywordModal?: () => void;
   onUnshareCalendar?: () => void;
@@ -107,6 +111,7 @@ export const SettingsAndSyncModal: React.FC<SettingsAndSyncModalProps> = ({
   onUpdatePartnerProfiles,
   onUpdateWelcomeImageConfig,
   onPreviewWelcomeImage,
+  onUpdatePushNotificationConfig,
   isShared = false,
   onOpenSharedKeywordModal,
   onUnshareCalendar,
@@ -884,17 +889,27 @@ export const SettingsAndSyncModal: React.FC<SettingsAndSyncModalProps> = ({
     }
   };
 
+  const swipe = useSheetSwipeDismiss(onClose);
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-3 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center pc-modal-backdrop p-0 sm:p-4"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl max-h-[90vh] bg-[#FFFBF7] rounded-3xl shadow-2xl border-2 border-[#FFE5EC] flex flex-col overflow-hidden animate-pop"
+        style={swipe.sheetStyle}
+        className="w-full max-w-xl max-h-[92dvh] pc-modal-sheet rounded-t-[28px] sm:rounded-[28px] flex flex-col overflow-hidden animate-sheet pb-[env(safe-area-inset-bottom)]"
       >
+        <div
+          onTouchStart={swipe.handleTouchStart}
+          onTouchMove={swipe.handleTouchMove}
+          onTouchEnd={swipe.handleTouchEnd}
+          className="touch-none select-none shrink-0"
+        >
+        <div className="pc-sheet-handle sm:hidden" />
         {/* ヘッダー */}
-        <div className="bg-white px-5 py-3.5 border-b border-[#FFE5EC] flex items-center justify-between">
+        <div className="pc-modal-header px-5 py-3 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span className="text-xl">⚙️</span>
             <div>
@@ -913,6 +928,7 @@ export const SettingsAndSyncModal: React.FC<SettingsAndSyncModalProps> = ({
           >
             <X className="w-5 h-5" />
           </button>
+        </div>
         </div>
 
         {/* タブバー */}
@@ -1001,6 +1017,15 @@ export const SettingsAndSyncModal: React.FC<SettingsAndSyncModalProps> = ({
             const inviteUrl = 'https://rokiwo.github.io/futari-calendar/';
             return (
             <div className="space-y-4">
+              {/* 🔔 アプリ単体プッシュ通知設定（種類別ON/OFF・Android/iPhone PWA対応） */}
+              {onUpdatePushNotificationConfig && (
+                <PushNotificationSettingsCard
+                  activePartner={activePartner}
+                  metadata={store.metadata}
+                  onUpdatePushConfig={onUpdatePushNotificationConfig}
+                />
+              )}
+
               {/* 🔑 合言葉によるカレンダー共有ステータス */}
               <div className="bg-white rounded-3xl p-4 border-2 border-[#BCEBF5] space-y-3 shadow-xs">
                 <div className="flex items-center justify-between gap-2">

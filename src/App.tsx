@@ -9,7 +9,9 @@ import {
   ShiftEntry,
   StampPreset,
   WelcomeImageConfig,
+  PushNotificationConfig,
 } from './types/calendar';
+import { notifyPartnerViaPush } from './utils/pushNotification';
 import {
   loadGoogleCalendarSyncConfig,
   saveGoogleCalendarSyncConfig,
@@ -54,6 +56,12 @@ import {
   getCustomKeywordDef,
 } from './utils/storage';
 import { MonthlyOvertimeSummary, TopHeader } from './components/TopHeader';
+import {
+  AppThemeId,
+  applyThemeToDocument,
+  loadSavedThemeId,
+  saveAndApplyTheme,
+} from './utils/theme';
 import { MonthlyCalendarGrid } from './components/MonthlyCalendarGrid';
 import { StampDrawer, StampDrawerTab } from './components/StampDrawer';
 import { DayDetailModal } from './components/DayDetailModal';
@@ -66,6 +74,7 @@ import { CategoryManagerModal } from './components/CategoryManagerModal';
 import { ExportPartnerMode, ShiftExportModal } from './components/ShiftExportModal';
 import { TaskManagerModal } from './components/TaskManagerModal';
 import { ShoppingListModal } from './components/ShoppingListModal';
+import { SearchModal } from './components/SearchModal';
 import { WelcomeImageModal } from './components/WelcomeImageModal';
 import { SharedKeywordModal } from './components/SharedKeywordModal';
 import { PartnerEventsModal } from './components/PartnerEventsModal';
@@ -96,6 +105,17 @@ export const App: React.FC = () => {
     setStoreState(next);
   }, []);
   const [isLoaded, setIsLoaded] = useState(false);
+
+  // 🎨 UIテーマ着せ替え（デバッグ版先行：さくら / グレージュ / ミント / スカイ / ミッドナイト）
+  const [uiTheme, setUiTheme] = useState<AppThemeId>(() => {
+    const saved = loadSavedThemeId();
+    applyThemeToDocument(saved);
+    return saved;
+  });
+  const handleChangeUiTheme = useCallback((nextTheme: AppThemeId) => {
+    setUiTheme(nextTheme);
+    saveAndApplyTheme(nextTheme);
+  }, []);
 
   // デフォルトで「📅月間カレンダー」画面で起動（ウィジェットはヘッダーの「🏠ウィジェット」ボタンから閲覧可能）
   const [isWidgetMode, setIsWidgetMode] = useState<boolean>(() => {
@@ -151,6 +171,7 @@ export const App: React.FC = () => {
   const [shiftExportMode, setShiftExportMode] = useState<ExportPartnerMode>('partnerA');
   const [taskManagerOpen, setTaskManagerOpen] = useState<boolean>(false);
   const [shoppingListOpen, setShoppingListOpen] = useState<boolean>(false);
+  const [searchModalOpen, setSearchModalOpen] = useState<boolean>(false);
   const [welcomeModalOpen, setWelcomeModalOpen] = useState<boolean>(false);
   const [welcomePreviewConfig, setWelcomePreviewConfig] = useState<WelcomeImageConfig | null>(null);
   const [partnerEventsModalOpen, setPartnerEventsModalOpen] = useState<boolean>(false);
@@ -201,6 +222,7 @@ export const App: React.FC = () => {
   const shiftExportOpenRef = useRef(shiftExportOpen);
   const taskManagerOpenRef = useRef(taskManagerOpen);
   const shoppingListOpenRef = useRef(shoppingListOpen);
+  const searchModalOpenRef = useRef(searchModalOpen);
   const welcomeModalOpenRef = useRef(welcomeModalOpen);
   const sharedKeywordModalOpenRef = useRef(sharedKeywordModalOpen);
   const partnerEventsModalOpenRef = useRef(partnerEventsModalOpen);
@@ -219,6 +241,7 @@ export const App: React.FC = () => {
   useEffect(() => { shiftExportOpenRef.current = shiftExportOpen; }, [shiftExportOpen]);
   useEffect(() => { taskManagerOpenRef.current = taskManagerOpen; }, [taskManagerOpen]);
   useEffect(() => { shoppingListOpenRef.current = shoppingListOpen; }, [shoppingListOpen]);
+  useEffect(() => { searchModalOpenRef.current = searchModalOpen; }, [searchModalOpen]);
   useEffect(() => { welcomeModalOpenRef.current = welcomeModalOpen; }, [welcomeModalOpen]);
   useEffect(() => { sharedKeywordModalOpenRef.current = sharedKeywordModalOpen; }, [sharedKeywordModalOpen]);
   useEffect(() => { partnerEventsModalOpenRef.current = partnerEventsModalOpen; }, [partnerEventsModalOpen]);
@@ -332,6 +355,11 @@ export const App: React.FC = () => {
     pushNavLayer('shoppingList');
   }, [pushNavLayer]);
 
+  const openSearchModal = useCallback(() => {
+    setSearchModalOpen(true);
+    pushNavLayer('search');
+  }, [pushNavLayer]);
+
   const openWelcomeModal = useCallback(() => {
     setWelcomePreviewConfig(null);
     setWelcomeModalOpen(true);
@@ -409,6 +437,10 @@ export const App: React.FC = () => {
       }
       if (shoppingListOpenRef.current) {
         setShoppingListOpen(false);
+        return;
+      }
+      if (searchModalOpenRef.current) {
+        setSearchModalOpen(false);
         return;
       }
       if (settingsOpenRef.current) {
@@ -871,12 +903,14 @@ export const App: React.FC = () => {
   const gcalSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const gcalSyncInFlightRef = useRef<boolean>(false);
   const gcalSyncPendingRef = useRef<boolean>(false);
+  const shiftPushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastFocusGoogleSyncAtRef = useRef<number>(Date.now());
 
   useEffect(() => {
     return () => {
       if (cloudSyncTimerRef.current) clearTimeout(cloudSyncTimerRef.current);
       if (gcalSyncTimerRef.current) clearTimeout(gcalSyncTimerRef.current);
+      if (shiftPushTimerRef.current) clearTimeout(shiftPushTimerRef.current);
     };
   }, []);
 
@@ -1307,6 +1341,24 @@ export const App: React.FC = () => {
         },
       };
       void commitStore(nextStore, true, true);
+
+      // 🔔 シフト更新通知（連続スタンプ連打で何十通も飛ばないよう3秒デバウンスして1通にまとめる）
+      if (shiftPushTimerRef.current) {
+        clearTimeout(shiftPushTimerRef.current);
+      }
+      const [, sm, sd] = targetDate.split('-').map(Number);
+      const stampLabel = stamp ? stamp.label : 'シフト解除';
+      shiftPushTimerRef.current = setTimeout(() => {
+        const latest = latestStoreRef.current;
+        const sender = latest.metadata.partners[activePartner];
+        void notifyPartnerViaPush({
+          config: latest.metadata.pushNotificationConfig,
+          senderPartner: activePartner,
+          kind: 'shift',
+          title: `🗓️ ${sender.avatar} ${sender.name}がシフトを更新`,
+          body: `${sm}/${sd} ${stampLabel} など`,
+        });
+      }, 3000);
     },
     [activePartner, commitStore, setSelectedDate, showToast]
   );
@@ -1636,8 +1688,30 @@ export const App: React.FC = () => {
       showToast(
         `${stampedEv.isTask ? '✅' : '📅'} ${m}/${d} に「${stampedEv.title}」を登録しました💕`
       );
+
+      // 🔔 相手端末へプッシュ通知（リレー設定済 ＆ 相手が該当種別をONにしている場合のみ）
+      if (!getEffectivePrivateFor(stampedEv)) {
+        const sender = curStore.metadata.partners[activePartner];
+        if (stampedEv.isShoppingItem && !stampedEv.isCompleted) {
+          void notifyPartnerViaPush({
+            config: curStore.metadata.pushNotificationConfig,
+            senderPartner: activePartner,
+            kind: 'shopping',
+            title: `🛒 ${sender.avatar} ${sender.name}が買い物に追加`,
+            body: `${stampedEv.title}（${stampedEv.memo?.trim() || '1個'}）`,
+          });
+        } else if (!stampedEv.isTask) {
+          void notifyPartnerViaPush({
+            config: curStore.metadata.pushNotificationConfig,
+            senderPartner: activePartner,
+            kind: 'event',
+            title: `📅 ${sender.avatar} ${sender.name}が予定を登録`,
+            body: `${m}/${d} ${stampedEv.title}`,
+          });
+        }
+      }
     },
-    [commitStore, showToast]
+    [activePartner, commitStore, showToast]
   );
 
   // 予定・タスクの一括更新（アトミック保存）
@@ -1653,8 +1727,26 @@ export const App: React.FC = () => {
       }
       void commitStore({ ...curStore, events: nextEvents }, true, true);
       showToast(`✅ ${evs.length}件のタスクを更新しました💕`);
+
+      const addedShop = evs.filter(
+        (ev) => ev.isShoppingItem && !ev.isCompleted && !getEffectivePrivateFor(ev)
+      );
+      if (addedShop.length > 0) {
+        const sender = curStore.metadata.partners[activePartner];
+        const preview = addedShop
+          .slice(0, 3)
+          .map((e) => `${e.title}(${e.memo?.trim() || '1個'})`)
+          .join('、');
+        void notifyPartnerViaPush({
+          config: curStore.metadata.pushNotificationConfig,
+          senderPartner: activePartner,
+          kind: 'shopping',
+          title: `🛒 ${sender.avatar} ${sender.name}が買い物に${addedShop.length}件追加`,
+          body: addedShop.length > 3 ? `${preview} 他` : preview,
+        });
+      }
     },
-    [commitStore, showToast]
+    [activePartner, commitStore, showToast]
   );
 
   // タスクの完了／未完了を1タップ切替（Googleタスクへも確実に双方同期）
@@ -2213,7 +2305,7 @@ export const App: React.FC = () => {
     : store.shifts[`${selectedDate}_${activePartner}`];
 
   return (
-    <div className="min-h-screen bg-[#FFFBF7] text-stone-700 flex flex-col">
+    <div className="min-h-[100dvh] pc-app-bg flex flex-col">
       {/* トースト通知 */}
       {toastText && (
         <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-stone-800/95 text-white text-xs font-extrabold shadow-lg animate-pop whitespace-nowrap">
@@ -2310,6 +2402,9 @@ export const App: React.FC = () => {
             onOpenSharedKeywordModal={openSharedKeywordModal}
             partnerNewCount={partnerNewCount}
             onOpenPartnerEvents={openPartnerEventsModal}
+            uiTheme={uiTheme}
+            onChangeUiTheme={handleChangeUiTheme}
+            onOpenSearch={openSearchModal}
           />
 
           {/* 🌟 翌日以降にアプリを開いたときに実残業・休出時間をワンタップ確定させるお疲れさまカード */}
@@ -2551,6 +2646,18 @@ export const App: React.FC = () => {
             setSyncConfig(nextCfg);
             saveSyncConfig(nextCfg);
           }}
+          onUpdatePushNotificationConfig={(nextPushCfg: PushNotificationConfig) => {
+            const curStore = latestStoreRef.current;
+            const nextStore: CalendarDataStore = {
+              ...curStore,
+              metadata: {
+                ...curStore.metadata,
+                pushNotificationConfig: nextPushCfg,
+                updatedAt: new Date().toISOString(),
+              },
+            };
+            void commitStore(nextStore, true, false);
+          }}
           onUpdateGcalSyncConfig={(nextGcalCfg) => {
             setGcalSyncConfig(nextGcalCfg);
             saveGoogleCalendarSyncConfig(nextGcalCfg);
@@ -2731,6 +2838,37 @@ export const App: React.FC = () => {
             replaceNavLayer('taskManager');
           }}
           isSyncing={isSyncing}
+        />
+      )}
+
+      {/* 🔍 予定・タスク・買い物の横断キーワード検索モーダル */}
+      {searchModalOpen && (
+        <SearchModal
+          store={store}
+          activePartner={activePartner}
+          onClose={() => closeNavLayer(() => setSearchModalOpen(false))}
+          onSelectEventDate={(dateStr) => {
+            const [ny, nm] = dateStr.split('-').map(Number);
+            if (ny && nm) {
+              setYear(ny);
+              setMonth(nm);
+            }
+            setSelectedDate(dateStr);
+            setSearchModalOpen(false);
+            setDayDetailOpen(true);
+            setOpenEventFormDirectly(false);
+            replaceNavLayer('dayDetail');
+          }}
+          onOpenTasks={() => {
+            setSearchModalOpen(false);
+            setTaskManagerOpen(true);
+            replaceNavLayer('taskManager');
+          }}
+          onOpenShopping={() => {
+            setSearchModalOpen(false);
+            setShoppingListOpen(true);
+            replaceNavLayer('shoppingList');
+          }}
         />
       )}
 
