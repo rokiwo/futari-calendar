@@ -48,7 +48,8 @@ async function run() {
     .join('\n');
   const jsContent = jsFiles
     .map((f) => fs.readFileSync(path.join(assetsDir, f), 'utf8'))
-    .join('\n');
+    .join('\n')
+    .replace(/<\/script/gi, '<\\/script');
 
   const standaloneHtml = `<!DOCTYPE html>
 <html lang="ja">
