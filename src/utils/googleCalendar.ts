@@ -1475,6 +1475,8 @@ function syncGoogleTasks_(payload) {
       var dueIso = wantDueDate ? (wantDueDate + 'T00:00:00.000Z') : null;
       var wantCompleted = Boolean(item.isCompleted);
 
+      var isShoppingPayload = fullNotes.indexOf('[PAIRCAL_SHOPPING:') !== -1;
+
       if (target) {
         var remUpdatedMs = target.task.updated ? (Date.parse(target.task.updated) || 0) : 0;
         var itemUpdatedMs = item.updatedAt ? (Date.parse(item.updatedAt) || 0) : Date.now();
@@ -1484,6 +1486,41 @@ function syncGoogleTasks_(payload) {
             googleTaskListId: target.listId
           };
           continue;
+        }
+
+        // 個人タスク⇔買い物タスクの種別変更時は、Google Tasks側のリスト（買い物リスト⇔マイタスク）も自動移動する
+        var needMoveToShopping = Boolean(isShoppingPayload && shoppingListId && target.listId !== shoppingListId);
+        var needMoveToDefault = Boolean(!isShoppingPayload && shoppingListId && target.listId === shoppingListId && defaultListId && defaultListId !== shoppingListId);
+        if (needMoveToShopping || needMoveToDefault) {
+          var moveTargetListId = needMoveToShopping ? shoppingListId : defaultListId;
+          var moveTaskRes = {
+            title: titleText,
+            notes: fullNotes,
+            status: wantCompleted ? 'completed' : 'needsAction'
+          };
+          if (dueIso) {
+            moveTaskRes.due = dueIso;
+          }
+          if (wantCompleted) {
+            moveTaskRes.completed = target.task.completed || item.updatedAt || new Date().toISOString();
+          }
+          var movedTask = Tasks.Tasks.insert(moveTaskRes, moveTargetListId);
+          if (movedTask && movedTask.id) {
+            var oldListId = target.listId;
+            var oldTaskId = target.task.id;
+            try {
+              Tasks.Tasks.remove(oldListId, oldTaskId);
+              removedTaskIds[oldTaskId] = true;
+            } catch (ignore) {}
+            target.task = movedTask;
+            target.listId = moveTargetListId;
+            target.listTitle = listTitleById[moveTargetListId] || '';
+            pushedTaskMapping[item.id] = {
+              googleTaskId: movedTask.id,
+              googleTaskListId: moveTargetListId
+            };
+            continue;
+          }
         }
 
         var curStatus = target.task.status === 'completed';
@@ -1526,7 +1563,6 @@ function syncGoogleTasks_(payload) {
           };
         }
       } else {
-        var isShoppingPayload = fullNotes.indexOf('[PAIRCAL_SHOPPING:') !== -1;
         var insertListId = (isShoppingPayload && shoppingListId) ? shoppingListId : defaultListId;
         var newTaskRes = {
           title: titleText,
@@ -3902,6 +3938,8 @@ export async function syncWithGoogleCalendar(
         const taskDeleteCandidates: string[] = [];
         for (const [evId, localEv] of Object.entries(nextEvents)) {
           if (!localEv || localEv.deletedAt || !localEv.isTask) continue;
+          // 完了済みタスクはGAS側で直近3日分のみ取得（高速化）するため、応答に含まれなくても自動削除せず履歴を残す
+          if (localEv.isCompleted) continue;
           if (!shouldSyncTaskWithTarget(localEv, target.key, target.defaultCreator)) continue;
           const existingTaskId = getTaskGoogleIdForTarget(localEv, tKey);
           if (!isTaskSyncedForTarget(localEv, tKey) || !existingTaskId) continue;
