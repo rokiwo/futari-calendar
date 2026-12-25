@@ -618,7 +618,6 @@ export const ShoppingListModal: React.FC<ShoppingListModalProps> = ({
             ) : (
               <div className="space-y-1.5">
                 {unboughtItems.map((item) => {
-                  const creator = metadata.partners[item.createdBy || 'partnerA'];
                   const isEditing = editingId === item.id;
 
                   if (isEditing) {
@@ -744,12 +743,6 @@ export const ShoppingListModal: React.FC<ShoppingListModalProps> = ({
                                 📅 買う日：指定なし
                               </span>
                             )}
-                          </div>
-                          {/* 4行目：誰が登録したか */}
-                          <div className="w-full text-[10px] text-stone-400 font-bold flex items-center gap-1">
-                            <span>
-                              {creator ? `${creator.avatar} ${creator.name} が登録` : '登録者：不明'}
-                            </span>
                           </div>
                         </div>
                       </div>
