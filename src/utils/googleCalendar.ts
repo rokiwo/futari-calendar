@@ -3182,46 +3182,129 @@ export async function syncWithGoogleCalendar(
         const shiftId = rem.paircalId.slice(SHIFT_PAIRCAL_ID_PREFIX.length);
         if (shiftId.startsWith(`${rem.date}_`)) {
           const curShift = nextShifts[shiftId];
-          if (
-            curShift &&
-            !curShift.deletedAt &&
-            (target.key === 'partnerA' || target.key === 'partnerB') &&
-            curShift.partnerId === target.key &&
-            canPullShift(target.key)
-          ) {
+          const shiftPartnerFromId: PartnerId | undefined = shiftId.endsWith('_partnerB')
+            ? 'partnerB'
+            : shiftId.endsWith('_partnerA')
+            ? 'partnerA'
+            : undefined;
+          const targetPartner: PartnerId | undefined =
+            target.key === 'partnerA' || target.key === 'partnerB'
+              ? shiftPartnerFromId && shiftPartnerFromId !== target.key
+                ? undefined
+                : target.key
+              : shiftPartnerFromId;
+
+          if (targetPartner && canPullShift(targetPartner)) {
+            const partnerName = store.metadata.partners[targetPartner]?.name;
+            const matchedStamp = matchStampForRemoteShift(
+              rem.title || '',
+              store.stamps || [],
+              targetPartner,
+              partnerName
+            );
+            const genericShift = matchedStamp
+              ? undefined
+              : matchGenericShiftLabel(rem.title || '', store.stamps || [], partnerName);
+
+            const escP = partnerName ? partnerName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
+            const fallbackLabel =
+              genericShift?.label ||
+              (rem.title || '')
+                .trim()
+                .replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/gu, '')
+                .replace(escP ? new RegExp(`^${escP}\\s*[:：・]\\s*`) : /^$/, '')
+                .replace(/^(?:夫|妻)\s*[:：・]\s*/, '')
+                .replace(/\s*[\(（][^)）]*(?:残業|休出|\+)[^)）]*[\)）]\s*$/g, '')
+                .trim() ||
+              'シフト';
+            const nextStart = rem.isAllDay
+              ? matchedStamp?.startTime
+              : rem.startTime || matchedStamp?.startTime;
+            const nextEnd = rem.isAllDay
+              ? matchedStamp?.endTime
+              : rem.endTime || matchedStamp?.endTime;
+            const isHolWork = matchedStamp
+              ? Boolean(
+                  matchedStamp.id === 'shift_hol_work' ||
+                    matchedStamp.label.includes('休出') ||
+                    matchedStamp.label.includes('休日出勤')
+                )
+              : Boolean(genericShift?.isHolidayWork || /休出|休日出勤/.test(fallbackLabel));
             const remTimeMs = Date.parse(rem.updatedAt || '') || 0;
-            const locTimeMs = Date.parse(curShift.updatedAt || '') || 0;
-            if (remTimeMs > locTimeMs + 2000) {
-              const matchedStamp = matchStampForRemoteShift(
-                rem.title || '',
-                store.stamps || [],
-                target.key,
-                store.metadata.partners[target.key]?.name
-              );
-              if (matchedStamp) {
-                const nextStart = rem.isAllDay ? matchedStamp.startTime : rem.startTime || matchedStamp.startTime;
-                const nextEnd = rem.isAllDay ? matchedStamp.endTime : rem.endTime || matchedStamp.endTime;
-                if (
-                  curShift.stampId !== matchedStamp.id ||
-                  (curShift.startTime || '') !== (nextStart || '') ||
-                  (curShift.endTime || '') !== (nextEnd || '')
-                ) {
-                  nextShifts[shiftId] = {
-                    ...curShift,
-                    stampId: matchedStamp.id,
-                    customLabel: undefined,
-                    startTime: nextStart,
-                    endTime: nextEnd,
-                    googleCalSynced: true,
-                    googleEventIds: {
-                      ...(curShift.googleEventIds || {}),
-                      [target.key]: rem.googleEventId,
-                    },
-                    updatedAt: rem.updatedAt || new Date().toISOString(),
-                  };
-                  totalUpdated++;
-                }
+            const locTimeMs = Date.parse(curShift?.updatedAt || '') || 0;
+            const nowIso = new Date().toISOString();
+
+            if (!curShift || curShift.deletedAt) {
+              // Googleカレンダーに残っているシフトがアプリ側で欠落または古い削除フラグで隠れている場合、確実に復元する
+              // （今この同期で削除した直後、または削除から60秒以内かつpush可能モードのときのみスキップ）
+              const deletedJustNow =
+                deletedShiftGoogleIds.has(rem.googleEventId) ||
+                Boolean(
+                  curShift?.deletedAt &&
+                    canPushShift(targetPartner) &&
+                    locTimeMs > 0 &&
+                    Date.now() - locTimeMs < 60_000 &&
+                    remTimeMs <= locTimeMs + 2000
+                );
+              if (!deletedJustNow) {
+                nextShifts[shiftId] = {
+                  id: shiftId,
+                  date: rem.date,
+                  partnerId: targetPartner,
+                  stampId: matchedStamp ? matchedStamp.id : '',
+                  ...(matchedStamp ? {} : { customLabel: fallbackLabel }),
+                  startTime: nextStart,
+                  endTime: nextEnd,
+                  isHolidayWork: isHolWork,
+                  googleCalSynced: true,
+                  googleEventIds: {
+                    ...(curShift?.googleEventIds || {}),
+                    [target.key]: rem.googleEventId,
+                  },
+                  createdBy: targetPartner,
+                  createdAt: curShift?.createdAt || rem.updatedAt || nowIso,
+                  updatedAt: nowIso,
+                  deletedAt: null,
+                };
+                totalImported++;
               }
+            } else if (curShift.partnerId === targetPartner && remTimeMs > locTimeMs + 2000) {
+              const nextStampId = matchedStamp ? matchedStamp.id : '';
+              const nextCustom = matchedStamp ? undefined : fallbackLabel;
+              if (
+                curShift.stampId !== nextStampId ||
+                (curShift.customLabel || '') !== (nextCustom || '') ||
+                (curShift.startTime || '') !== (nextStart || '') ||
+                (curShift.endTime || '') !== (nextEnd || '')
+              ) {
+                nextShifts[shiftId] = {
+                  ...curShift,
+                  stampId: nextStampId,
+                  customLabel: nextCustom,
+                  startTime: nextStart,
+                  endTime: nextEnd,
+                  isHolidayWork: isHolWork,
+                  googleCalSynced: true,
+                  googleEventIds: {
+                    ...(curShift.googleEventIds || {}),
+                    [target.key]: rem.googleEventId,
+                  },
+                  updatedAt: rem.updatedAt || nowIso,
+                };
+                totalUpdated++;
+              }
+            } else if (
+              curShift.partnerId === targetPartner &&
+              (curShift.googleEventIds?.[target.key] !== rem.googleEventId || !curShift.googleCalSynced)
+            ) {
+              nextShifts[shiftId] = {
+                ...curShift,
+                googleCalSynced: true,
+                googleEventIds: {
+                  ...(curShift.googleEventIds || {}),
+                  [target.key]: rem.googleEventId,
+                },
+              };
             }
           }
           continue;
@@ -3285,12 +3368,15 @@ export async function syncWithGoogleCalendar(
             : Boolean(genericShift?.isHolidayWork);
 
           if (!existingShift || existingShift.deletedAt) {
-            // 直前にペアカレ側で削除した同一Googleイベントは復活させないが、別IDのシフト（例: ナスカレ等）なら取り込む
+            // 直前にペアカレ側で削除した同一Googleイベントは復活させない。
+            // ただし fromGoogle 専用モード（Google側が正）や、削除から60秒以上経ってもGoogleカレンダーに残っているシフトは確実に復元する。
             const isSameDeletedRemoteEvent = Boolean(
               existingShift?.deletedAt &&
-                ((existingShift.googleEventIds?.[target.key] &&
-                  existingShift.googleEventIds[target.key] === rem.googleEventId) ||
-                  deletedShiftGoogleIds.has(rem.googleEventId))
+                (deletedShiftGoogleIds.has(rem.googleEventId) ||
+                  (canPushShift(shiftTargetPartner) &&
+                    existingShift.googleEventIds?.[target.key] === rem.googleEventId &&
+                    locTimeMs > 0 &&
+                    Date.now() - locTimeMs < 60_000))
             );
             if (!isSameDeletedRemoteEvent || remTimeMs > locTimeMs + 2000) {
               nextShifts[shiftId] = {
@@ -3308,8 +3394,8 @@ export async function syncWithGoogleCalendar(
                   [target.key]: rem.googleEventId,
                 },
                 createdBy: shiftTargetPartner,
-                createdAt: rem.updatedAt || nowIso,
-                updatedAt: rem.updatedAt || nowIso,
+                createdAt: existingShift?.createdAt || rem.updatedAt || nowIso,
+                updatedAt: nowIso,
                 deletedAt: null,
               };
               totalImported++;

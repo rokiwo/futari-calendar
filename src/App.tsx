@@ -527,34 +527,15 @@ export const App: React.FC = () => {
         activeSessionPass = inviteKeyFromHash;
       }
 
-      // ご要望：「既存の予定データとシフトデータを削除しておいてほしい」を自動適用
-      const CLEAR_SHIFTS_AND_EVENTS_FLAG = 'futarical_clear_all_shifts_and_events_20261103_v2';
-      const shouldClearAll = localStorage.getItem(CLEAR_SHIFTS_AND_EVENTS_FLAG) !== '1';
-
-      // ご要望：「夫の方の12種の勤務リストを登録し、妻の方は空にしておく」を自動適用
-      const HUSBAND_12_SHIFTS_FLAG = 'futarical_husband_shifts_preset_20261104_v4';
-      const shouldApplyHusband12Presets =
-        localStorage.getItem(HUSBAND_12_SHIFTS_FLAG) !== '1';
-
-      // 添付の2026年11月ナスカレ勤務表（30日分）を自動適用
-      const NURSECAL_2026_11_FLAG = 'futarical_nursecal_202611_preset_v1';
-      const shouldApplyNursecal202611 =
-        localStorage.getItem(NURSECAL_2026_11_FLAG) !== '1';
-
-      // ご要望：「さやの方のシフト入力テンプレ（10種＋休み・有休）」を自動適用
-      const SAYA_10_SHIFTS_FLAG = 'paircal_saya_shifts_preset_20261104_v2';
-      const shouldApplySayaPresets =
-        localStorage.getItem(SAYA_10_SHIFTS_FLAG) !== '1';
-
-      // ご要望：「ゆうと側の勤務表だけ全部消す＆ゆうと側の勤務簡単入力リストも消す（さや側は触らない）」を自動適用
-      const CLEAR_YUUTO_SHIFTS_AND_STAMPS_FLAG =
-        'paircal_clear_yuuto_shifts_and_stamps_20261115_v1';
-      const shouldClearYuutoShiftsAndStamps =
-        localStorage.getItem(CLEAR_YUUTO_SHIFTS_AND_STAMPS_FLAG) !== '1';
-
+      // 過去の初回一時移行（2026年11月の全消去・ゆうとシフト削除・旧プリセット上書き）はすべて完了済みのため完全無効化。
+      // ※新規端末・PWA更新・キャッシュクリア時に既存シフトや勤務スタンプを誤消去する事故を永久に防ぐ。
       const cleanedLoadedStamps = (loaded.stamps || [])
         .filter((s) => s.type === 'shift' && !LEGACY_DEFAULT_STAMP_IDS.has(s.id))
         .map((s) => ({ ...s, partnerId: s.partnerId || 'partnerA' }));
+
+      const isFreshEmptyStore =
+        Object.keys(loaded.shifts || {}).length === 0 &&
+        Object.keys(loaded.events || {}).length === 0;
 
       // 既存のスタンプデータがある場合はユーザーのカスタム編集・アイコンを最優先で維持！
       let nextStamps =
@@ -562,14 +543,8 @@ export const App: React.FC = () => {
           ? cleanedLoadedStamps
           : [...DEFAULT_STAMP_PRESETS];
 
-      if (shouldClearYuutoShiftsAndStamps) {
-        // ゆうと側（partnerA）の勤務簡単入力リストのみ削除し、さや側（partnerB）はそのまま保持
-        nextStamps = nextStamps.filter((s) => s.partnerId === 'partnerB');
-      }
-
       let nextMetadata = loaded.metadata;
-      if (shouldApplySayaPresets && !nextStamps.some((s) => s.partnerId === 'partnerB')) {
-        // さや（partnerB）のスタンプが未登録の場合のみ初期テンプレを投入
+      if (isFreshEmptyStore && !nextStamps.some((s) => s.partnerId === 'partnerB')) {
         const nonPartnerBStamps = nextStamps.filter((s) => s.partnerId !== 'partnerB');
         nextStamps = [...nonPartnerBStamps, ...SAYA_DEFAULT_STAMPS];
       }
@@ -622,15 +597,7 @@ export const App: React.FC = () => {
         return cat;
       });
 
-      const isFreshEmptyStore =
-        Object.keys(loaded.shifts || {}).length === 0 &&
-        Object.keys(loaded.events || {}).length === 0;
-      const baseShifts = shouldClearAll ? {} : loaded.shifts || {};
-      // ゆうと側シフト削除フラグと同時に立つ新規端末では、2026年11月シフトを一時生成して最新トゥームストーン化しない
-      const nextShiftsRaw =
-        shouldApplyNursecal202611 && !shouldClearYuutoShiftsAndStamps
-          ? { ...baseShifts, ...createUploaded2026NovShifts('partnerA', nextStamps) }
-          : baseShifts;
+      const nextShiftsRaw = loaded.shifts || {};
 
       // 過去の二重登録バグの修復 ＆ 未来日の残業・休日出勤をすべて固定で仮予定に補正
       let shiftsRepaired = false;
@@ -682,44 +649,14 @@ export const App: React.FC = () => {
 
       const nowIso = new Date().toISOString();
 
-      // ご要望：ゆうと側（partnerA）の勤務表（シフトデータ）だけすべて論理削除し、さや側（partnerB）は一切触らない
-      // （新規端末の空ストアではトゥームストーンを作らず、クラウド上の既存シフトを保護する）
-      let didTombstoneYuutoShifts = false;
-      if (shouldClearYuutoShiftsAndStamps && !isFreshEmptyStore) {
-        for (const [k, s] of Object.entries(nextShifts)) {
-          if (!s || s.deletedAt) continue;
-          if (s.partnerId === 'partnerA' || k.endsWith('_partnerA')) {
-            nextShifts[k] = {
-              ...s,
-              overtimeMinutes: 0,
-              overtimeHours: 0,
-              holidayWorkMinutes: 0,
-              holidayWorkHours: 0,
-              isHolidayWork: false,
-              subStampId: undefined,
-              subCustomLabel: undefined,
-              updatedAt: nowIso,
-              deletedAt: nowIso,
-            };
-            didTombstoneYuutoShifts = true;
-          }
-        }
-      }
-
-      const hasAnyPresetChange =
-        shouldApplyHusband12Presets ||
-        (shouldApplyNursecal202611 && !shouldClearYuutoShiftsAndStamps) ||
-        shouldApplySayaPresets ||
-        didTombstoneYuutoShifts ||
-        hasRenamedToYuuto ||
-        shiftsRepaired;
+      const hasAnyPresetChange = hasRenamedToYuuto || shiftsRepaired;
 
       const rawInitialStore: CalendarDataStore = {
         ...loaded,
         metadata: nextMetadata || loaded.metadata,
         shifts: nextShifts,
-        events: shouldClearAll ? {} : loaded.events || {},
-        daySupports: shouldClearAll ? {} : loaded.daySupports || {},
+        events: loaded.events || {},
+        daySupports: loaded.daySupports || {},
         categories: nextCategories,
         stamps: nextStamps,
         updatedAt:
@@ -731,21 +668,6 @@ export const App: React.FC = () => {
       const nextStore = rolledInitial.nextStore;
       const didRolloverOnLoad = rolledInitial.rolledCount > 0;
 
-      if (shouldClearAll) {
-        localStorage.setItem(CLEAR_SHIFTS_AND_EVENTS_FLAG, '1');
-      }
-      if (shouldApplyHusband12Presets) {
-        localStorage.setItem(HUSBAND_12_SHIFTS_FLAG, '1');
-      }
-      if (shouldApplyNursecal202611) {
-        localStorage.setItem(NURSECAL_2026_11_FLAG, '1');
-      }
-      if (shouldApplySayaPresets) {
-        localStorage.setItem(SAYA_10_SHIFTS_FLAG, '1');
-      }
-      if (shouldClearYuutoShiftsAndStamps) {
-        localStorage.setItem(CLEAR_YUUTO_SHIFTS_AND_STAMPS_FLAG, '1');
-      }
       // 🔑 共有キーワード（合言葉）の認証状態をチェック
       let currentKeyword = getSavedSharedKeyword();
       if (!currentKeyword && inviteKeyFromHash && isSharedKeywordValid(inviteKeyFromHash)) {
@@ -756,7 +678,7 @@ export const App: React.FC = () => {
 
       // 合言葉が未入力の場合（初回起動・未共有端末）もローカル保存済みの予定・シフトは保持したまま起動
       if (!currentKeyword) {
-        if (shouldClearAll || hasAnyPresetChange || didRolloverOnLoad) {
+        if (hasAnyPresetChange || didRolloverOnLoad) {
           await saveLocalStore(nextStore, activeSessionPass || undefined);
         }
         setStore(nextStore);
@@ -774,7 +696,7 @@ export const App: React.FC = () => {
         return;
       }
 
-      if (shouldClearAll || hasAnyPresetChange || didRolloverOnLoad) {
+      if (hasAnyPresetChange || didRolloverOnLoad) {
         await saveLocalStore(nextStore, activeSessionPass || undefined);
       }
 
@@ -1004,12 +926,12 @@ export const App: React.FC = () => {
       if (
         hasUnpushedTaskFromPartner &&
         !gcalSyncInFlightRef.current &&
-        Date.now() - lastFocusGoogleSyncAtRef.current > 15_000
+        Date.now() - lastFocusGoogleSyncAtRef.current > 3_000
       ) {
         if (gcalSyncTimerRef.current) clearTimeout(gcalSyncTimerRef.current);
         gcalSyncTimerRef.current = setTimeout(() => {
           void runSerializedGoogleSyncRef.current(true);
-        }, 300);
+        }, 150);
       }
     } catch {
       // オフライン時はローカル保存を維持
@@ -1196,7 +1118,7 @@ export const App: React.FC = () => {
         void saveLocalStore(rolled.nextStore, sessionPassword || undefined);
       }
       const nowMs = Date.now();
-      if (nowMs - lastFocusGoogleSyncAtRef.current < 5_000) return;
+      if (nowMs - lastFocusGoogleSyncAtRef.current < 2_000) return;
       lastFocusGoogleSyncAtRef.current = nowMs;
       // 相手の買い物完了・予定追加を最速で受け取るため、必ず夫婦クラウド同期（Gist）も即実行する
       void runSerializedCloudSync();
@@ -1255,7 +1177,7 @@ export const App: React.FC = () => {
         }
         gcalSyncTimerRef.current = setTimeout(() => {
           void runSerializedGoogleSync(googleTasksOnly);
-        }, googleTasksOnly ? 200 : 450);
+        }, googleTasksOnly ? 120 : 300);
       }
 
       // 2. 夫婦共有クラウド（GitHub Gist/Repo）へデバウンス＆直列化して自動同期
@@ -1270,7 +1192,7 @@ export const App: React.FC = () => {
         }
         cloudSyncTimerRef.current = setTimeout(() => {
           void runSerializedCloudSync();
-        }, 650);
+        }, 300);
       }
     },
     [
@@ -2696,7 +2618,7 @@ export const App: React.FC = () => {
       }
     };
 
-    const intervalId = window.setInterval(runBackgroundSync, 60_000);
+    const intervalId = window.setInterval(runBackgroundSync, 30_000);
     return () => {
       window.clearInterval(intervalId);
     };
