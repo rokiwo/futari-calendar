@@ -4,6 +4,7 @@ import {
   CalendarCategoryItem,
   CalendarDataStore,
   CoupleMetadata,
+  FilterCategoryId,
   PartnerId,
   ScheduleEvent,
   ShiftEntry,
@@ -47,13 +48,194 @@ export const DEFAULT_CATEGORIES: CalendarCategoryItem[] = [
     borderColor: '#DEC9FC',
     order: 3,
   },
+  {
+    id: 'cat_super_halows',
+    label: 'ハローズ特売',
+    shortLabel: 'ハローズ',
+    icon: '🛒',
+    accentColor: '#F97316',
+    bgColor: '#FFF7ED',
+    textColor: '#9A3412',
+    borderColor: '#FDBA74',
+    order: 4,
+    isSupermarket: true,
+    supermarketName: 'ハローズ',
+    supermarketAliases: ['はろーず', 'HALOWS', 'ハローズ特売'],
+  },
 ];
+
+export const DEFAULT_SUPERMARKET_CATEGORY: CalendarCategoryItem = DEFAULT_CATEGORIES[3];
+
+export const SUPERMARKET_TEMPLATES: {
+  id: string;
+  storeName: string;
+  aliases: string[];
+  icon: string;
+  accentColor: string;
+  bgColor: string;
+  textColor: string;
+  borderColor: string;
+}[] = [
+  {
+    id: 'cat_super_halows',
+    storeName: 'ハローズ',
+    aliases: ['はろーず', 'HALOWS', 'ハローズ特売'],
+    icon: '🛒',
+    accentColor: '#F97316',
+    bgColor: '#FFF7ED',
+    textColor: '#9A3412',
+    borderColor: '#FDBA74',
+  },
+  {
+    id: 'cat_super_trial',
+    storeName: 'トライアル',
+    aliases: ['とらいある', 'TRIAL'],
+    icon: '🏪',
+    accentColor: '#2563EB',
+    bgColor: '#EFF6FF',
+    textColor: '#1E40AF',
+    borderColor: '#93C5FD',
+  },
+  {
+    id: 'cat_super_aeon',
+    storeName: 'イオン',
+    aliases: ['いおん', 'AEON'],
+    icon: '🛍️',
+    accentColor: '#DB2777',
+    bgColor: '#FDF2F8',
+    textColor: '#9D174D',
+    borderColor: '#F9A8D4',
+  },
+  {
+    id: 'cat_super_cosmos',
+    storeName: 'コスモス',
+    aliases: ['こすもす', 'ドラッグストアコスモス'],
+    icon: '💊',
+    accentColor: '#EC4899',
+    bgColor: '#FDF2F8',
+    textColor: '#9D174D',
+    borderColor: '#FBCFE8',
+  },
+  {
+    id: 'cat_super_lamu',
+    storeName: 'ラ・ムー',
+    aliases: ['ラムー', 'らむー', 'LAMU', 'ディオ'],
+    icon: '🏷️',
+    accentColor: '#16A34A',
+    bgColor: '#F0FDF4',
+    textColor: '#166534',
+    borderColor: '#86EFAC',
+  },
+];
+
+function escapeRegExpForStore(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function normalizeStoreMatchKey(s: string): string {
+  return String(s || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[Ａ-Ｚａ-ｚ０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/[\u30A1-\u30F6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+}
+
+/**
+ * 予定タイトルに対象スーパー名称（ハローズ等）が含まれているか判定し、
+ * 一致した場合はスーパー名をタイトルから除去して該当スーパーカレンダーを返す
+ */
+export function detectAndCleanSupermarketEvent(
+  rawTitle: string,
+  categories: CalendarCategoryItem[]
+): { matched: true; category: CalendarCategoryItem; cleanTitle: string } | null {
+  const title = String(rawTitle || '').trim();
+  if (!title) return null;
+  const superCats = (categories || []).filter((c) => c && c.isSupermarket);
+  if (superCats.length === 0) return null;
+
+  const normTitle = normalizeStoreMatchKey(title);
+  for (const cat of superCats) {
+    const terms = Array.from(
+      new Set(
+        [
+          cat.supermarketName || '',
+          cat.shortLabel || '',
+          cat.label || '',
+          ...(Array.isArray(cat.supermarketAliases) ? cat.supermarketAliases : []),
+        ]
+          .map((t) => String(t || '').trim())
+          .filter((t) => t.length >= 2)
+      )
+    ).sort((a, b) => b.length - a.length);
+
+    let hitTerm = '';
+    for (const term of terms) {
+      const normTerm = normalizeStoreMatchKey(term);
+      if (normTerm && normTitle.includes(normTerm)) {
+        hitTerm = term;
+        break;
+      }
+    }
+    if (!hitTerm) continue;
+
+    // タイトルから登録スーパー名および括弧・区切り記号を綺麗に除去
+    let cleaned = title;
+    for (const term of terms) {
+      const esc = escapeRegExpForStore(term);
+      cleaned = cleaned
+        .replace(new RegExp(`[【\\[（(]\\s*${esc}(?:特売|セール)?\\s*[】\\]）)]`, 'gi'), ' ')
+        .replace(new RegExp(`(?:^|[\\s　・/／:：\\-ー])${esc}(?:特売|セール|の特売|のセール|チラシ)?(?=[\\s　・/／:：\\-ー]|$)`, 'gi'), ' ')
+        .replace(new RegExp(`^${esc}(?:特売|セール|の)?[\\s　・/／:：\\-ー]*`, 'gi'), ' ')
+        .replace(new RegExp(`${esc}`, 'gi'), ' ');
+    }
+    cleaned = cleaned
+      .replace(/^[\s　・/／:：\-ー、,]+/, '')
+      .replace(/[\s　・/／:：\-ー、,]+$/, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+
+    return {
+      matched: true,
+      category: cat,
+      cleanTitle: cleaned || '特売・セール',
+    };
+  }
+  return null;
+}
+
+/**
+ * フィルタタブ（「すべて」・各カテゴリ・「じぶん限定」）をユーザー設定順で並べて返す
+ */
+export function buildOrderedFilterTabs(
+  categories: CalendarCategoryItem[],
+  filterTabOrder?: FilterCategoryId[]
+): FilterCategoryId[] {
+  const sortedCats = [...(categories || DEFAULT_CATEGORIES)].sort((a, b) => a.order - b.order);
+  const validSet = new Set<FilterCategoryId>(['all', 'private', ...sortedCats.map((c) => c.id)]);
+  const defaultOrder: FilterCategoryId[] = ['all', ...sortedCats.map((c) => c.id), 'private'];
+  if (!Array.isArray(filterTabOrder) || filterTabOrder.length === 0) {
+    return defaultOrder;
+  }
+  const result: FilterCategoryId[] = [];
+  for (const id of filterTabOrder) {
+    if (validSet.has(id) && !result.includes(id)) {
+      result.push(id);
+    }
+  }
+  for (const id of defaultOrder) {
+    if (!result.includes(id)) {
+      result.push(id);
+    }
+  }
+  return result;
+}
 
 // 後方互換＆フォールバック用マップ
 export const CATEGORY_MAP: Record<string, CalendarCategoryItem> = {
   shared: DEFAULT_CATEGORIES[0],
   partnerA: DEFAULT_CATEGORIES[1],
   partnerB: DEFAULT_CATEGORIES[2],
+  cat_super_halows: DEFAULT_CATEGORIES[3],
   anniversary: {
     id: 'anniversary',
     label: '記念日・特別日',

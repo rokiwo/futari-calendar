@@ -104,6 +104,15 @@
   }
 }
 
+/* iPhone (iOS Safari / PWA) タップ時の自動ズーム防止 */
+@supports (-webkit-touch-callout: none) {
+  input:not([type='checkbox']):not([type='radio']),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
 /* 🌙 ミッドナイト（ダークモード）時の既存カード・文字の自動調和 */
 [data-theme='midnight'] .bg-white,
 [data-theme='midnight'] .bg-white\/95,

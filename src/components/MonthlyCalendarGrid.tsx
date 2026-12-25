@@ -204,6 +204,18 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
     store.metadata?.partners?.[otherPartnerId] || (otherPartnerId === 'partnerB' ? partnerB : partnerA);
   const otherLastSeenMs = Date.parse(otherPartner?.lastSeenAt || '') || 0;
 
+  const effectiveCatsForGrid =
+    store.categories && store.categories.length > 0
+      ? store.categories
+      : [];
+  const supermarketCatIds = new Set(
+    [
+      'cat_super_halows',
+      ...effectiveCatsForGrid.filter((c) => c && c.isSupermarket).map((c) => c.id),
+    ]
+  );
+  const includeSuperInAll = Boolean(store.metadata?.includeSupermarketsInAll);
+
   const eventsByDate = new Map<string, ScheduleEvent[]>();
   for (const ev of Object.values(store.events || {})) {
     if (!ev || ev.deletedAt || ev.isTask) continue;
@@ -215,7 +227,10 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
     if (filterCategory === 'private') {
       // 🔒「じぶん限定」フィルター選択時は、自分のプライベート予定・タスクのみを表示
       if (getEffectivePrivateFor(ev) !== activePartner) continue;
-    } else if (filterCategory !== 'all' && ev.categoryId !== filterCategory) {
+    } else if (filterCategory === 'all') {
+      // スーパー特売カレンダーは設定OFF時、「🌈 すべて」には混ぜず専用タブ選択時のみ表示
+      if (!includeSuperInAll && supermarketCatIds.has(ev.categoryId)) continue;
+    } else if (ev.categoryId !== filterCategory) {
       continue;
     }
 

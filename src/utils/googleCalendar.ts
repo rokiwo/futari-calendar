@@ -12,6 +12,7 @@ import {
 } from '../types/calendar';
 import {
   DEFAULT_CATEGORIES,
+  detectAndCleanSupermarketEvent,
   formatMinutesShort,
   getEffectivePrivateFor,
   getLocalTodayStr,
@@ -3505,9 +3506,17 @@ export async function syncWithGoogleCalendar(
         }
       } else {
         // 新規にGoogleカレンダー（またはスマホのGemini等）から作成された予定をペアカレに自動インポート！
-        // 買い物リスト項目の場合は夫婦共有の買い物リストとして、通常タスクの場合は個人カレンダーとして取り込む
+        // ① 対象スーパー名称（ハローズ等）が含まれる場合はスーパー名を除いて専用スーパーカレンダーへ自動振り分け
+        let finalTitle = cleanTitle;
         let inferredCat: CalendarCategoryId = target.defaultCategory;
-        if (isShoppingCalDetected) {
+        const superMatch =
+          !isShoppingCalDetected && !isTaskDetected
+            ? detectAndCleanSupermarketEvent(cleanTitle, categories)
+            : null;
+        if (superMatch) {
+          finalTitle = superMatch.cleanTitle;
+          inferredCat = superMatch.category.id;
+        } else if (isShoppingCalDetected) {
           inferredCat = 'shared';
         } else if (isTaskDetected) {
           inferredCat = target.defaultCreator;
@@ -3541,7 +3550,7 @@ export async function syncWithGoogleCalendar(
           id: newId,
           date: rem.date,
           ...(rem.endDate ? { endDate: rem.endDate } : {}),
-          title: cleanTitle,
+          title: finalTitle,
           categoryId: inferredCat,
           color: catInfo.accentColor,
           isAllDay: rem.isAllDay,

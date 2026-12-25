@@ -16,6 +16,10 @@ export interface CalendarCategoryItem {
   textColor: string;      // HEX
   borderColor: string;    // HEX
   order: number;
+  // 🛒 スーパー特売カレンダー設定（予定タイトルから店舗名を自動除去してこのカレンダーへ振り分け）
+  isSupermarket?: boolean;
+  supermarketName?: string;
+  supermarketAliases?: string[];
 }
 
 // シフトスタンプの定義（ポチポチ連続入力用：夫用・妻用で別々に管理可能）
@@ -241,6 +245,12 @@ export interface CoupleMetadata {
   welcomeImageConfig?: WelcomeImageConfig;
   googleCalendarSyncConfig?: GoogleCalendarSyncConfig;
   pushNotificationConfig?: PushNotificationConfig;
+  // フィルタタブ（「すべて」「ふたり予定」「スーパー特売」「じぶん限定」等）のカスタム並び順
+  filterTabOrder?: FilterCategoryId[];
+  // 「🌈 すべて」タブにスーパー特売を表示するか（デフォルト false＝特売タブ選択時のみ表示）
+  includeSupermarketsInAll?: boolean;
+  // 初期スーパー（ハローズ）を自動追加済みかどうか
+  supermarketSeeded?: boolean;
 }
 
 // カレンダー全体の保存データストア構造（Conflict-Free Merge対応）

@@ -21,6 +21,8 @@ import {
   createInitialDataStore,
   createUploaded2026NovShifts,
   DEFAULT_CATEGORIES,
+  DEFAULT_SUPERMARKET_CATEGORY,
+  detectAndCleanSupermarketEvent,
   DEFAULT_STAMP_PRESETS,
   SAYA_DEFAULT_STAMPS,
   formatMinutesToJa,
@@ -926,6 +928,8 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (!isLoaded || !savedSharedKeyword || hasCheckedWelcomeLaunchRef.current) return;
     hasCheckedWelcomeLaunchRef.current = true;
+    // 統合アプリ（iframe内）では統合アプリの起動時に1回だけ表示するため、ペアカレ側では自動表示しない
+    if (typeof window !== 'undefined' && window.self !== window.top) return;
 
     const welcomeCfg = store.metadata?.welcomeImageConfig;
     const isWelcomeEnabled = welcomeCfg ? welcomeCfg.enabled : true;
@@ -1852,9 +1856,31 @@ export const App: React.FC = () => {
   const handleSaveEvent = useCallback(
     (ev: ScheduleEvent) => {
       const curStore = latestStoreRef.current;
-      const stampedEv: ScheduleEvent = ev.isTask
-        ? { ...ev, googleTaskSynced: false, googleTaskSyncedBy: undefined }
-        : { ...ev, googleCalSynced: false };
+      const curCats =
+        curStore.categories && curStore.categories.length > 0
+          ? curStore.categories
+          : DEFAULT_CATEGORIES;
+      const effectiveCats =
+        !curCats.some((c) => c.isSupermarket) && !curStore.metadata?.supermarketSeeded
+          ? [...curCats, DEFAULT_SUPERMARKET_CATEGORY]
+          : curCats;
+      let normalizedEv = ev;
+      if (!ev.isTask && !ev.isShoppingItem) {
+        const superHit = detectAndCleanSupermarketEvent(ev.title, effectiveCats);
+        if (superHit) {
+          normalizedEv = {
+            ...ev,
+            title: superHit.cleanTitle,
+            categoryId: superHit.category.id,
+            color: superHit.category.accentColor,
+            privateFor: undefined,
+            notifyTarget: 'both',
+          };
+        }
+      }
+      const stampedEv: ScheduleEvent = normalizedEv.isTask
+        ? { ...normalizedEv, googleTaskSynced: false, googleTaskSyncedBy: undefined }
+        : { ...normalizedEv, googleCalSynced: false };
       const nextStore: CalendarDataStore = {
         ...curStore,
         events: {
@@ -1898,11 +1924,33 @@ export const App: React.FC = () => {
     (evs: ScheduleEvent[]) => {
       if (evs.length === 0) return;
       const curStore = latestStoreRef.current;
+      const curCats =
+        curStore.categories && curStore.categories.length > 0
+          ? curStore.categories
+          : DEFAULT_CATEGORIES;
+      const effectiveCats =
+        !curCats.some((c) => c.isSupermarket) && !curStore.metadata?.supermarketSeeded
+          ? [...curCats, DEFAULT_SUPERMARKET_CATEGORY]
+          : curCats;
       const nextEvents = { ...curStore.events };
       for (const ev of evs) {
-        nextEvents[ev.id] = ev.isTask
-          ? { ...ev, googleTaskSynced: false, googleTaskSyncedBy: undefined }
-          : { ...ev, googleCalSynced: false };
+        let normalizedEv = ev;
+        if (!ev.isTask && !ev.isShoppingItem) {
+          const superHit = detectAndCleanSupermarketEvent(ev.title, effectiveCats);
+          if (superHit) {
+            normalizedEv = {
+              ...ev,
+              title: superHit.cleanTitle,
+              categoryId: superHit.category.id,
+              color: superHit.category.accentColor,
+              privateFor: undefined,
+              notifyTarget: 'both',
+            };
+          }
+        }
+        nextEvents[normalizedEv.id] = normalizedEv.isTask
+          ? { ...normalizedEv, googleTaskSynced: false, googleTaskSyncedBy: undefined }
+          : { ...normalizedEv, googleCalSynced: false };
       }
       const allAreTasks = evs.every((ev) => Boolean(ev.isTask));
       void commitStore({ ...curStore, events: nextEvents }, true, true, allAreTasks);
@@ -1952,8 +2000,26 @@ export const App: React.FC = () => {
       };
       void commitStore(nextStore, true, true, true);
       showToast(nextCompleted ? '✅ タスクを完了にしました！' : '⬜ タスクを未完了に戻しました');
+      // 統合アプリ（ふたりライフ）経由時：買い物タスク完了を即座に冷蔵庫在庫へ連携
+      if (nextCompleted && (existing.isShoppingItem || /🛒|🛍️/.test(existing.title || ''))) {
+        try {
+          if (window.parent && window.parent !== window) {
+            window.parent.postMessage(
+              {
+                type: 'life-hub:shopping-task-completed',
+                title: existing.title || '',
+                taskId: existing.googleTaskId || existing.googleTaskIds?.[activePartner] || '',
+                listId: existing.googleTaskListId || existing.googleTaskListIds?.[activePartner] || '',
+              },
+              '*'
+            );
+          }
+        } catch {
+          // ignore
+        }
+      }
     },
-    [commitStore, showToast]
+    [activePartner, commitStore, showToast]
   );
 
   // 予定の論理削除（誤操作防止の確認ダイアログ付き）
@@ -2260,13 +2326,16 @@ export const App: React.FC = () => {
   }, [month, store.shifts, year]);
 
   // カレンダー予定項目リスト（未設定時はデフォルト：二人予定・夫予定・妻予定）
-  const activeCategories = useMemo(
-    () =>
+  const activeCategories = useMemo(() => {
+    const base =
       store.categories && store.categories.length > 0
         ? store.categories
-        : DEFAULT_CATEGORIES,
-    [store.categories]
-  );
+        : DEFAULT_CATEGORIES;
+    if (!base.some((c) => c.isSupermarket) && !store.metadata?.supermarketSeeded) {
+      return [...base, { ...DEFAULT_SUPERMARKET_CATEGORY, order: base.length + 1 }];
+    }
+    return base;
+  }, [store.categories, store.metadata?.supermarketSeeded]);
 
   // パートナーがまだ見ていない変更（未確認件数）をカウント
   const unreadCountForPartner = useMemo(() => {
@@ -2915,6 +2984,8 @@ export const App: React.FC = () => {
         <CategoryManagerModal
           categories={activeCategories}
           metadata={store.metadata}
+          filterTabOrder={store.metadata.filterTabOrder}
+          includeSupermarketsInAll={Boolean(store.metadata.includeSupermarketsInAll)}
           onClose={() => closeNavLayer(() => setCategoryManagerOpen(false))}
           onUpdateCategories={(nextCats) => {
             const curStore = latestStoreRef.current;
@@ -2923,6 +2994,11 @@ export const App: React.FC = () => {
               ...curStore,
               categories: nextCats,
               categoriesUpdatedAt: nowIso,
+              metadata: {
+                ...curStore.metadata,
+                supermarketSeeded: true,
+                updatedAt: nowIso,
+              },
             });
             if (
               filterCategory !== 'all' &&
@@ -2932,6 +3008,20 @@ export const App: React.FC = () => {
               setFilterCategory('all');
             }
             showToast('カレンダーの予定項目を更新しました🗂️');
+          }}
+          onUpdateFilterPrefs={(nextOrder, includeSuperInAll) => {
+            const curStore = latestStoreRef.current;
+            const nowIso = new Date().toISOString();
+            void commitStore({
+              ...curStore,
+              metadata: {
+                ...curStore.metadata,
+                filterTabOrder: nextOrder,
+                includeSupermarketsInAll: includeSuperInAll,
+                supermarketSeeded: true,
+                updatedAt: nowIso,
+              },
+            });
           }}
         />
       )}

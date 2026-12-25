@@ -26,6 +26,7 @@ import {
   ShiftEntry,
 } from '../types/calendar';
 import {
+  buildOrderedFilterTabs,
   formatMinutesToJa,
   getShiftHolidayWorkMinutes,
   getShiftOvertimeMinutes,
@@ -701,22 +702,45 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
           </div>
         )}
 
-          {/* 3段目：すべて / 二人予定 / ゆうと予定 / さや予定 */}
+          {/* 3段目：ユーザー指定順のフィルタタブ（すべて / 二人予定 / スーパー特売 / じぶん限定 等） */}
           <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-            <button
-              type="button"
-              onClick={() => onChangeFilter('all')}
-              className={`px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[11px] font-extrabold transition-all flex items-center gap-1 shrink-0 ${
-                filterCategory === 'all'
-                  ? 'bg-stone-800 text-white shadow-2xs'
-                  : 'bg-white text-stone-600 border border-stone-200/80'
-              }`}
-            >
-              <span>🌈</span>
-              <span>すべて</span>
-            </button>
-
-            {sortedCategories.map((cat) => {
+            {buildOrderedFilterTabs(sortedCategories, metadata.filterTabOrder).map((tabId) => {
+              if (tabId === 'all') {
+                return (
+                  <button
+                    key="all"
+                    type="button"
+                    onClick={() => onChangeFilter('all')}
+                    className={`px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[11px] font-extrabold transition-all flex items-center gap-1 shrink-0 ${
+                      filterCategory === 'all'
+                        ? 'bg-stone-800 text-white shadow-2xs'
+                        : 'bg-white text-stone-600 border border-stone-200/80'
+                    }`}
+                  >
+                    <span>🌈</span>
+                    <span>すべて</span>
+                  </button>
+                );
+              }
+              if (tabId === 'private') {
+                return (
+                  <button
+                    key="private"
+                    type="button"
+                    onClick={() => onChangeFilter('private')}
+                    className={`px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[11px] font-extrabold transition-all flex items-center gap-1 shrink-0 ${
+                      filterCategory === 'private'
+                        ? 'bg-stone-800 text-white shadow-2xs'
+                        : 'bg-white text-stone-600 border border-stone-200/80'
+                    }`}
+                  >
+                    <span>🔒</span>
+                    <span>じぶん限定</span>
+                  </button>
+                );
+              }
+              const cat = sortedCategories.find((c) => c.id === tabId);
+              if (!cat) return null;
               const isActive = filterCategory === cat.id;
               const displayLabel =
                 cat.id === 'partnerA'
@@ -754,15 +778,11 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             })}
             <button
               type="button"
-              onClick={() => onChangeFilter('private')}
-              className={`px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[11px] font-extrabold transition-all flex items-center gap-1 shrink-0 ${
-                filterCategory === 'private'
-                  ? 'bg-stone-800 text-white shadow-2xs'
-                  : 'bg-white text-stone-600 border border-stone-200/80'
-              }`}
+              onClick={onOpenCategoryManager}
+              className="px-2 py-0.5 sm:py-1 rounded-full text-[11px] font-extrabold bg-stone-100 hover:bg-stone-200 text-stone-600 border border-stone-200/80 shrink-0"
+              title="カレンダー項目の追加・スーパー特売設定・タブ並び替え"
             >
-              <span>🔒</span>
-              <span>じぶん限定</span>
+              ＋整理
             </button>
           </div>
       </div>

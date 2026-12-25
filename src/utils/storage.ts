@@ -641,6 +641,15 @@ export function mergeCalendarStores(
       welcomeImageConfig: mergedWelcome,
       googleCalendarSyncConfig: mergedGcal,
       pushNotificationConfig: mergedPush,
+      filterTabOrder:
+        toTimeMs(remoteMeta?.updatedAt) > toTimeMs(localMeta?.updatedAt)
+          ? remoteMeta?.filterTabOrder ?? localMeta?.filterTabOrder
+          : localMeta?.filterTabOrder ?? remoteMeta?.filterTabOrder,
+      includeSupermarketsInAll:
+        toTimeMs(remoteMeta?.updatedAt) > toTimeMs(localMeta?.updatedAt)
+          ? remoteMeta?.includeSupermarketsInAll ?? localMeta?.includeSupermarketsInAll
+          : localMeta?.includeSupermarketsInAll ?? remoteMeta?.includeSupermarketsInAll,
+      supermarketSeeded: Boolean(localMeta?.supermarketSeeded || remoteMeta?.supermarketSeeded),
       lastSyncedAt: nowIso,
       updatedAt:
         toTimeMs(remoteMeta?.updatedAt) > toTimeMs(localMeta?.updatedAt)
