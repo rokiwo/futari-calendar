@@ -3433,9 +3433,17 @@ export async function syncWithGoogleCalendar(
 
       const rawTrimmed = (rem.title || '').trim();
       const rawMemo = (rem.memo || '').trim();
+      const isMatchedSupermarketCal = Boolean(
+        matchedLocal &&
+          !matchedLocal.isShoppingItem &&
+          !matchedLocal.isTask &&
+          (String(matchedLocal.categoryId || '').startsWith('cat_super_') ||
+            categories.some((c) => c.id === matchedLocal.categoryId && c.isSupermarket))
+      );
       const shoppingCalDet = detectShoppingItemFromRemote(rawTrimmed, rawMemo);
-      const isShoppingCalDetected =
-        shoppingCalDet.isShopping || Boolean(matchedLocal?.isShoppingItem);
+      const isShoppingCalDetected = isMatchedSupermarketCal
+        ? false
+        : shoppingCalDet.isShopping || Boolean(matchedLocal?.isShoppingItem);
       const isTaskDetected =
         isShoppingCalDetected ||
         /^(✅|⬜|☑️|【?タスク】?|\[タスク\]|タスク|TODO|ToDo|やること)/i.test(rawTrimmed) ||

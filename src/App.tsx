@@ -2711,17 +2711,18 @@ export const App: React.FC = () => {
       if (msg.action === 'open-tasks') {
         setTaskManagerOpen(true);
       } else if (msg.action === 'sync-now') {
-        if (!gcalSyncInFlightRef.current) void runSerializedGoogleSync(false);
-        if (!cloudSyncInFlightRef.current) void runSerializedCloudSync();
+        void runSerializedGoogleSync(false);
+        void runSerializedCloudSync();
       } else if (msg.action === 'reload-store') {
         void loadLocalStore().then((fresh) => {
           if (fresh && typeof fresh === 'object') {
-            latestStoreRef.current = fresh;
-            setStore(fresh);
+            const merged = mergeCalendarStores(latestStoreRef.current, fresh);
+            latestStoreRef.current = merged;
+            setStore(merged);
           }
           const tasksOnly = Boolean(msg.tasksOnly);
-          if (!gcalSyncInFlightRef.current) void runSerializedGoogleSync(tasksOnly);
-          if (!cloudSyncInFlightRef.current) void runSerializedCloudSync();
+          void runSerializedGoogleSync(tasksOnly);
+          void runSerializedCloudSync();
         });
       }
     };
