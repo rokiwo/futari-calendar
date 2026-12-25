@@ -949,31 +949,58 @@ export async function syncWithGitHub(
   password?: string
 ): Promise<{ mergedStore: CalendarDataStore; statusMessage: string }> {
   const defaults = getDefaultCloudCredentials();
-  const effectiveToken = config.githubToken?.trim() || defaults.token;
-  const effectiveGistId = config.gistId?.trim() || defaults.gistId;
+  let effectiveToken = config.githubToken?.trim() || defaults.token;
+  let effectiveGistId = config.gistId?.trim() || defaults.gistId;
   const effectivePass = password?.trim() || defaults.defaultPass;
+  const effectiveMode: 'gist' | 'repo' = config.mode === 'repo' ? 'repo' : 'gist';
 
   if (!effectiveToken) {
     throw new Error('クラウド同期トークンが設定されていません。');
   }
 
-  const headers = {
+  const makeGetHeaders = (tok: string) => ({
     Accept: 'application/vnd.github+json',
-    Authorization: `Bearer ${effectiveToken}`,
+    Authorization: `Bearer ${tok}`,
+  });
+  const makeWriteHeaders = (tok: string) => ({
+    Accept: 'application/vnd.github+json',
+    Authorization: `Bearer ${tok}`,
     'Content-Type': 'application/json',
-  };
+  });
 
   let mergedStore = localStore;
 
-  if (config.mode === 'gist') {
+  if (effectiveMode === 'gist') {
     if (!effectiveGistId) {
       throw new Error('Gist ID が未設定です。');
     }
-    const gistUrl = `https://api.github.com/gists/${effectiveGistId}`;
-    const getRes = await fetch(gistUrl, { headers, cache: 'no-store' });
+    let gistUrl = `https://api.github.com/gists/${effectiveGistId}`;
+    let getRes = await fetch(gistUrl, { headers: makeGetHeaders(effectiveToken), cache: 'no-store' });
+    // 古いトークンやGist IDが端末に残っていて401/403/404になった場合、組み込みの最新共通クラウド設定へ自動復旧して再試行
+    if (
+      (getRes.status === 401 || getRes.status === 403 || getRes.status === 404) &&
+      defaults.token &&
+      defaults.gistId &&
+      (effectiveToken !== defaults.token || effectiveGistId !== defaults.gistId)
+    ) {
+      effectiveToken = defaults.token;
+      effectiveGistId = defaults.gistId;
+      gistUrl = `https://api.github.com/gists/${effectiveGistId}`;
+      getRes = await fetch(gistUrl, { headers: makeGetHeaders(effectiveToken), cache: 'no-store' });
+      if (getRes.ok) {
+        saveSyncConfig({
+          ...config,
+          mode: 'gist',
+          enabled: true,
+          githubToken: defaults.token,
+          gistId: defaults.gistId,
+        });
+      }
+    }
     if (!getRes.ok) {
       throw new Error(`クラウドデータの取得に失敗しました (${getRes.status})。`);
     }
+    const headers = makeWriteHeaders(effectiveToken);
     const gistData = await getRes.json();
     const fileObj =
       gistData.files?.[GIST_FILENAME] ||
@@ -1046,17 +1073,26 @@ export async function syncWithGitHub(
       }
 
       const encrypted = await encryptCalendarStore(storeForCloud, writePass);
-      const patchRes = await fetch(gistUrl, {
+      const patchBody = JSON.stringify({
+        files: {
+          [GIST_FILENAME]: {
+            content: JSON.stringify(encrypted, null, 2),
+          },
+        },
+      });
+      let patchRes = await fetch(gistUrl, {
         method: 'PATCH',
         headers,
-        body: JSON.stringify({
-          files: {
-            [GIST_FILENAME]: {
-              content: JSON.stringify(encrypted, null, 2),
-            },
-          },
-        }),
+        body: patchBody,
       });
+      if (!patchRes.ok && (patchRes.status === 409 || patchRes.status === 422 || patchRes.status >= 500)) {
+        await new Promise((r) => setTimeout(r, 500));
+        patchRes = await fetch(gistUrl, {
+          method: 'PATCH',
+          headers,
+          body: patchBody,
+        });
+      }
 
       if (!patchRes.ok) {
         throw new Error(`クラウドへの保存に失敗しました (${patchRes.status})。`);
@@ -1104,6 +1140,7 @@ export async function syncWithGitHub(
       statusMessage: '✨ 夫婦クラウドと自動同期しました！',
     };
   } else {
+    const headers = makeWriteHeaders(effectiveToken);
     // リポジトリ内専用ファイル (例: data/calendar-encrypted.json) モード
     const owner = config.repoOwner?.trim() || 'rokiwo';
     const repo = config.repoName?.trim() || 'futari-calendar';
