@@ -87,9 +87,16 @@
 @layer base {
   html,
   body {
+    max-width: 100%;
+    overflow-x: clip;
+    overscroll-behavior-x: none;
     overscroll-behavior-y: none;
     -webkit-overflow-scrolling: touch;
     background-color: var(--pc-bg);
+  }
+  #root {
+    max-width: 100%;
+    overflow-x: clip;
   }
   [data-theme='midnight'] {
     color-scheme: dark;
@@ -104,13 +111,18 @@
   }
 }
 
-/* iPhone (iOS Safari / PWA) タップ時の自動ズーム防止 */
+/* iPhone (iOS Safari / PWA) タップ時の自動ズーム防止＆端末別最適化 */
 @supports (-webkit-touch-callout: none) {
   input:not([type='checkbox']):not([type='radio']),
   select,
   textarea {
     font-size: 16px !important;
   }
+}
+html.is-ios input:not([type='checkbox']):not([type='radio']),
+html.is-ios select,
+html.is-ios textarea {
+  font-size: 16px !important;
 }
 
 /* 🌙 ミッドナイト（ダークモード）時の既存カード・文字の自動調和 */
