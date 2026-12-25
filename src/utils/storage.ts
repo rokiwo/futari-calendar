@@ -743,6 +743,13 @@ export async function saveLocalStore(
     // ignore quota error
   }
   await idbSet(LS_STORE_KEY, store);
+  if (typeof window !== 'undefined' && window.self !== window.top) {
+    try {
+      window.parent.postMessage({ type: 'life-hub:paircal-updated' }, '*');
+    } catch {
+      // ignore cross-origin
+    }
+  }
 }
 
 // 保存済みパスワードハッシュの取得・設定

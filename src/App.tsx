@@ -2702,6 +2702,33 @@ export const App: React.FC = () => {
     };
   }, [isLoaded, runSerializedCloudSync, runSerializedGoogleSync]);
 
+  // あしあと親ハブからの高速インメモリ再読込＆即時同期＆タスクカレンダー直開（iframe丸ごとリロード不要で5ms反映！）
+  useEffect(() => {
+    if (!isLoaded) return;
+    const onHubMessage = (ev: MessageEvent) => {
+      const msg = ev && ev.data;
+      if (!msg || typeof msg !== 'object' || msg.type !== 'hub:paircal-action') return;
+      if (msg.action === 'open-tasks') {
+        setTaskManagerOpen(true);
+      } else if (msg.action === 'sync-now') {
+        if (!gcalSyncInFlightRef.current) void runSerializedGoogleSync(false);
+        if (!cloudSyncInFlightRef.current) void runSerializedCloudSync();
+      } else if (msg.action === 'reload-store') {
+        void loadLocalStore().then((fresh) => {
+          if (fresh && typeof fresh === 'object') {
+            latestStoreRef.current = fresh;
+            setStore(fresh);
+          }
+          const tasksOnly = Boolean(msg.tasksOnly);
+          if (!gcalSyncInFlightRef.current) void runSerializedGoogleSync(tasksOnly);
+          if (!cloudSyncInFlightRef.current) void runSerializedCloudSync();
+        });
+      }
+    };
+    window.addEventListener('message', onHubMessage);
+    return () => window.removeEventListener('message', onHubMessage);
+  }, [isLoaded, runSerializedCloudSync, runSerializedGoogleSync]);
+
   const handlePrevMonth = useCallback(() => {
     const { year: curY, month: curM } = yearMonthRef.current;
     const ny = curM === 1 ? curY - 1 : curY;
