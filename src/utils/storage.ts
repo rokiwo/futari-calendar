@@ -252,7 +252,8 @@ export function mergeCalendarStores(
   }
 
   // 90日以上前の削除済みシフト（Google同期済み）を自動パージして肥大化を防止
-  const TOMBSTONE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+  const TOMBSTONE_TTL_MS = 60 * 24 * 60 * 60 * 1000;
+  const HARD_TOMBSTONE_TTL_MS = 180 * 24 * 60 * 60 * 1000;
   const nowMs = Date.now();
   for (const [id, s] of Object.entries(mergedShifts)) {
     if (
@@ -424,11 +425,16 @@ export function mergeCalendarStores(
     };
   }
 
-  // 90日以上前の削除済み予定・タスク（Google同期済み）を自動パージして肥大化を防止
+  // 60日以上前の削除済み予定・タスク（Google同期済み）および180日超の古い削除痕跡を自動パージしてGist肥大化を防止
   for (const [id, ev] of Object.entries(mergedEvents)) {
+    if (!ev?.deletedAt) continue;
+    const delAge = nowMs - toTimeMs(ev.deletedAt);
+    if (delAge > HARD_TOMBSTONE_TTL_MS) {
+      delete mergedEvents[id];
+      continue;
+    }
     if (
-      ev?.deletedAt &&
-      nowMs - toTimeMs(ev.deletedAt) > TOMBSTONE_TTL_MS &&
+      delAge > TOMBSTONE_TTL_MS &&
       ev.googleCalSynced !== false &&
       ev.googleTaskSynced !== false &&
       !ev.googleEventId &&
