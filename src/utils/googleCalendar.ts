@@ -3093,6 +3093,10 @@ export async function syncWithGoogleCalendar(
 
     // 2. Googleカレンダー側で採番された googleEventId をペアカレ側のイベントに記録
     const mapping = data.pushedMapping || data.idMap || {};
+    const remoteEvents = isTasksOnlyMode ? [] : data.remoteEvents || data.events || [];
+    const remoteGoogleEventIdSet = new Set<string>(
+      remoteEvents.map((r) => String(r?.googleEventId || '')).filter(Boolean)
+    );
     const seenGoogleIdsInRemote = new Set<string>();
     const deletedShiftGoogleIds = new Set<string>(
       deletions
@@ -3102,6 +3106,10 @@ export async function syncWithGoogleCalendar(
     const idBumpIso = new Date().toISOString();
 
     for (const delItem of deletions) {
+      // GAS側で削除に失敗し、まだremoteEventsに残っているIDは解放せず次回再試行する（再インポート防止）
+      if (delItem.googleEventId && remoteGoogleEventIdSet.has(String(delItem.googleEventId))) {
+        continue;
+      }
       if (delItem.id.startsWith(SHIFT_PAIRCAL_ID_PREFIX)) {
         const shiftId = delItem.id.slice(SHIFT_PAIRCAL_ID_PREFIX.length);
         const localShiftDel = nextShifts[shiftId];
@@ -3111,9 +3119,12 @@ export async function syncWithGoogleCalendar(
           nextShifts[shiftId] = {
             ...localShiftDel,
             googleEventIds: Object.keys(nextGIds).length > 0 ? nextGIds : undefined,
-            googleCalSynced: Object.keys(nextGIds).length > 0,
+            googleCalSynced: localShiftDel.deletedAt
+              ? Object.keys(nextGIds).length === 0
+              : Object.keys(nextGIds).length > 0,
             updatedAt: idBumpIso,
           };
+          totalPushed++;
         }
         continue;
       }
@@ -3125,9 +3136,10 @@ export async function syncWithGoogleCalendar(
           ...localDel,
           googleEventId: target.key === 'partnerA' ? undefined : localDel.googleEventId,
           googleEventIds: Object.keys(nextGIds).length > 0 ? nextGIds : undefined,
-          googleCalSynced: Object.keys(nextGIds).length === 0 ? true : localDel.googleCalSynced,
+          googleCalSynced: Object.keys(nextGIds).length === 0 ? true : false,
           updatedAt: idBumpIso,
         };
+        totalPushed++;
       }
     }
 
@@ -3172,7 +3184,6 @@ export async function syncWithGoogleCalendar(
     }
 
     // 3. Googleカレンダー側にある予定をペアカレへ取り込み・更新（tasksOnly高速モード時はスキップ）
-    const remoteEvents = isTasksOnlyMode ? [] : data.remoteEvents || data.events || [];
     for (const rem of remoteEvents) {
       if (!rem.googleEventId || !rem.date) continue;
       seenGoogleIdsInRemote.add(rem.googleEventId);
@@ -3517,6 +3528,37 @@ export async function syncWithGoogleCalendar(
             (e.isAllDay ? '' : e.startTime || '') === normRemStart &&
             !e.googleEventIds?.[target.key]
         );
+        // 直近30日以内に削除された同一予定の古いコピーが相手カレンダーに残っていた場合は、
+        // 復活させずに相手側Googleカレンダーからも自動削除する（再作成された新しい予定はremTime > deletedAtなので通す）
+        if (!matchedLocal) {
+          const remUpdMs = Date.parse(rem.updatedAt || '') || 0;
+          const nowMsForDel = Date.now();
+          const deletedMatch = Object.values(nextEvents).find((e) => {
+            if (!e || !e.deletedAt || e.isTask || e.privateFor) return false;
+            const delMs = Date.parse(e.deletedAt) || 0;
+            if (!delMs || nowMsForDel - delMs > 30 * 86400000) return false;
+            if (remUpdMs > delMs + 5000) return false;
+            return (
+              e.date === rem.date &&
+              e.title.trim() === normRemTitle &&
+              (e.isAllDay ? '' : e.startTime || '') === normRemStart
+            );
+          });
+          if (deletedMatch) {
+            nextEvents[deletedMatch.id] = {
+              ...deletedMatch,
+              googleCalSynced: false,
+              googleEventIds: {
+                ...(deletedMatch.googleEventIds || {}),
+                [target.key]: rem.googleEventId,
+              },
+              updatedAt: new Date().toISOString(),
+            };
+            needsMirrorFollowUp = true;
+            totalUpdated++;
+            continue;
+          }
+        }
       }
 
       const rawTrimmed = (rem.title || '').trim();
@@ -3708,13 +3750,19 @@ export async function syncWithGoogleCalendar(
         const nowIso = new Date().toISOString();
         const nextGIds = { ...(localEv.googleEventIds || {}) };
         delete nextGIds[target.key];
+        const hasRemainingPartnerGIds = Object.keys(nextGIds).length > 0;
         nextEvents[evId] = {
           ...localEv,
           googleEventId: target.key === 'partnerA' ? undefined : localEv.googleEventId,
-          googleEventIds: nextGIds,
+          googleEventIds: hasRemainingPartnerGIds ? nextGIds : undefined,
+          googleCalSynced: !hasRemainingPartnerGIds,
           deletedAt: nowIso,
           updatedAt: nowIso,
         };
+        // 相手のGoogleカレンダー側にも残っているコピーを即座に連動削除する
+        if (hasRemainingPartnerGIds) {
+          needsMirrorFollowUp = true;
+        }
         totalUpdated++;
       }
     }

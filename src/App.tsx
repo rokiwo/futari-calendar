@@ -1955,19 +1955,43 @@ export const App: React.FC = () => {
         return;
       }
       const nowIso = new Date().toISOString();
+      const nextEventsMap: Record<string, ScheduleEvent> = {
+        ...curStore.events,
+        [eventId]: {
+          ...existing,
+          ...(existing.isTask
+            ? { googleTaskSynced: false, googleTaskSyncedBy: undefined }
+            : { googleCalSynced: false }),
+          updatedAt: nowIso,
+          deletedAt: nowIso,
+        },
+      };
+      // 共有・通常カレンダー予定が双方のGoogleカレンダーから別IDで二重取込されていた場合も、
+      // 同一日付・同一タイトル・同一開始時刻の重複コピーを連動削除して相手側に残らないようにする
+      if (!existing.isTask && !existing.privateFor) {
+        const normTitle = (existing.title || '').trim();
+        const normStart = existing.isAllDay ? '' : existing.startTime || '';
+        for (const [otherId, otherEv] of Object.entries(curStore.events)) {
+          if (otherId === eventId || !otherEv || otherEv.deletedAt || otherEv.isTask || otherEv.privateFor) {
+            continue;
+          }
+          if (
+            otherEv.date === existing.date &&
+            (otherEv.title || '').trim() === normTitle &&
+            (otherEv.isAllDay ? '' : otherEv.startTime || '') === normStart
+          ) {
+            nextEventsMap[otherId] = {
+              ...otherEv,
+              googleCalSynced: false,
+              updatedAt: nowIso,
+              deletedAt: nowIso,
+            };
+          }
+        }
+      }
       const nextStore: CalendarDataStore = {
         ...curStore,
-        events: {
-          ...curStore.events,
-          [eventId]: {
-            ...existing,
-            ...(existing.isTask
-              ? { googleTaskSynced: false, googleTaskSyncedBy: undefined }
-              : { googleCalSynced: false }),
-            updatedAt: nowIso,
-            deletedAt: nowIso,
-          },
-        },
+        events: nextEventsMap,
       };
       void commitStore(nextStore, true, true, Boolean(existing.isTask));
       showToast('予定を削除しました');
