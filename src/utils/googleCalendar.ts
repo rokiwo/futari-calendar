@@ -419,6 +419,8 @@ export async function openOrShareIcsOnDevice(
 const LS_GCAL_SYNC_CONFIG_KEY = 'futarical_gcal_sync_config_v1';
 export const DEFAULT_PARTNER_A_GAS_URL =
   'https://script.google.com/macros/s/AKfycbwx2LGNbsmqB1vJrCfvWXTj8CC4DAkioE4w9G19ccib7Xz9ss6QaSlCIt5gjJXX1Ohl/exec';
+export const DEFAULT_PARTNER_B_GAS_URL =
+  'https://script.google.com/macros/s/AKfycbwNM_QYaOmOyQsvCRbWhI_UnFfE1-aeGhifAkRXAj7y4hI4LNJdqByxfR2hB-ldjzN60A/exec';
 export const DEFAULT_PARTNER_B_CALENDAR_ID = 'kobayansaya1229@gmail.com';
 
 function normalizePartnerBFields(rawGasUrl?: string, rawCalId?: string): {
@@ -437,7 +439,7 @@ function normalizePartnerBFields(rawGasUrl?: string, rawCalId?: string): {
   }
 
   return {
-    partnerBGasUrl: trimmedGas.startsWith('http') ? trimmedGas : '',
+    partnerBGasUrl: trimmedGas.startsWith('http') ? trimmedGas : DEFAULT_PARTNER_B_GAS_URL,
     partnerBCalendarId:
       trimmedCal && trimmedCal !== 'primary'
         ? trimmedCal
@@ -514,7 +516,7 @@ export function loadGoogleCalendarSyncConfig(
     autoSync: true,
     partnerAGasUrl: DEFAULT_PARTNER_A_GAS_URL,
     partnerACalendarId: 'primary',
-    partnerBGasUrl: '',
+    partnerBGasUrl: DEFAULT_PARTNER_B_GAS_URL,
     partnerBCalendarId: DEFAULT_PARTNER_B_CALENDAR_ID,
     sharedCalendarId: '',
     syncShifts: true,
@@ -4195,7 +4197,8 @@ export async function syncWithGoogleCalendar(
     ...config,
     lastGoogleSyncedAt:
       !isTasksOnlyMode && allTargetsSucceeded ? syncStartedIso : config.lastGoogleSyncedAt,
-    updatedAt: nowIso,
+    // ※同期実行のたびに updatedAt を更新すると、空設定端末が相手のGAS URLを上書き＆毎回の不要Gist更新を起こすため維持する
+    updatedAt: config.updatedAt,
   };
   saveGoogleCalendarSyncConfig(updatedGcalConfig);
 

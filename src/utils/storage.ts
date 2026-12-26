@@ -587,10 +587,10 @@ export function mergeCalendarStores(
     mergedGcal = {
       ...secondaryGcal,
       ...primaryGcal,
-      partnerAGasUrl: primaryGcal.partnerAGasUrl ?? secondaryGcal.partnerAGasUrl,
-      partnerACalendarId: primaryGcal.partnerACalendarId ?? secondaryGcal.partnerACalendarId,
-      partnerBGasUrl: primaryGcal.partnerBGasUrl ?? secondaryGcal.partnerBGasUrl,
-      partnerBCalendarId: primaryGcal.partnerBCalendarId ?? secondaryGcal.partnerBCalendarId,
+      partnerAGasUrl: (primaryGcal.partnerAGasUrl || '').trim() || (secondaryGcal.partnerAGasUrl || '').trim(),
+      partnerACalendarId: primaryGcal.partnerACalendarId || secondaryGcal.partnerACalendarId,
+      partnerBGasUrl: (primaryGcal.partnerBGasUrl || '').trim() || (secondaryGcal.partnerBGasUrl || '').trim(),
+      partnerBCalendarId: primaryGcal.partnerBCalendarId || secondaryGcal.partnerBCalendarId,
       sharedCalendarId: primaryGcal.sharedCalendarId ?? secondaryGcal.sharedCalendarId,
       partnerAShiftSyncDirection:
         primaryGcal.partnerAShiftSyncDirection ?? secondaryGcal.partnerAShiftSyncDirection,
