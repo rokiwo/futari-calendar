@@ -1820,6 +1820,12 @@ function shouldSyncEventToTarget(
     return false;
   }
 
+  // スーパー特売カレンダー（ハローズ等）はペアカレ内の専用スーパー枠だけで夫婦共有し、
+  // ゆうと・さや個人のGoogleカレンダーには書き出さない（Googleカレンダー経由で「さやの予定」等へ誤逆流するのを完全防止）
+  if (String(ev.categoryId || '').startsWith('cat_super_')) {
+    return false;
+  }
+
   // プライベート予定は本人のカレンダーのみに同期し、相手や共有カレンダーには出さない
   if (priv) {
     return priv === targetKey;
@@ -3701,6 +3707,13 @@ export async function syncWithGoogleCalendar(
         if (superMatch) {
           finalTitle = superMatch.cleanTitle;
           inferredCat = superMatch.category.id;
+        } else if (
+          !isShoppingCalDetected &&
+          !isTaskDetected &&
+          /ハロカ|プレミアムチャージデー|極旨祭|極安祭/.test(cleanTitle) &&
+          categories.some((c) => c.id === 'cat_super_halows')
+        ) {
+          inferredCat = 'cat_super_halows';
         } else if (isShoppingCalDetected) {
           inferredCat = 'shared';
         } else if (isTaskDetected) {

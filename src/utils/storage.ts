@@ -655,6 +655,8 @@ export function mergeCalendarStores(
       ? remote.updatedAt
       : local.updatedAt || remote.updatedAt || '';
 
+  const repairedMergedEvents = repairMisclassifiedHalowsEvents(mergedEvents).events;
+
   return {
     version: 1,
     metadata: {
@@ -685,10 +687,71 @@ export function mergeCalendarStores(
     stamps: mergedStamps,
     stampsUpdatedAt: mergedStampsUpdatedAt,
     shifts: mergedShifts,
-    events: mergedEvents,
+    events: repairedMergedEvents,
     daySupports: mergedSupports,
     updatedAt: maxUpdatedAt,
   };
+}
+
+// Googleカレンダー経由で「さやの予定」「ゆうとの予定」へ誤逆流したハローズ特売イベントを自動的に「ハローズ特売」枠へ戻し、同日同名の重複も解消
+const HALOWS_FLYER_REPAIR_REGEX =
+  /ハローズ|ハロカ|プレミアムチャージデー|極旨祭|極安祭|2パックセール|精肉大市|全国有名弁当大会|銘菓祭り|（(?:加工食品|冷凍食品|野菜|惣菜|精肉|鮮魚|乳製品|和日配|菓子|果物)売場）|\((?:10|20)%OFF\)/;
+
+function repairMisclassifiedHalowsEvents(
+  events: Record<string, ScheduleEvent> | undefined
+): { events: Record<string, ScheduleEvent>; changed: boolean } {
+  if (!events) return { events: {}, changed: false };
+  let changed = false;
+  const nowIso = new Date().toISOString();
+  const out: Record<string, ScheduleEvent> = { ...events };
+
+  for (const [id, ev] of Object.entries(out)) {
+    if (!ev || ev.deletedAt || ev.isTask) continue;
+    if (ev.categoryId !== 'partnerA' && ev.categoryId !== 'partnerB') continue;
+    const text = `${ev.title || ''} ${ev.memo || ''}`;
+    if (!HALOWS_FLYER_REPAIR_REGEX.test(text)) continue;
+    out[id] = {
+      ...ev,
+      categoryId: 'cat_super_halows',
+      color: '#F97316',
+      notifyTarget: 'both',
+      privateFor: undefined,
+      syncedFromGoogle: false,
+      googleEventId: undefined,
+      googleEventIds: undefined,
+      googleCalSynced: true,
+      updatedAt: nowIso,
+    };
+    changed = true;
+  }
+
+  // 同日・同タイトルのハローズ特売重複を1件に統合（flyer_ 由来を優先）
+  const seenHalows = new Map<string, ScheduleEvent>();
+  for (const ev of Object.values(out)) {
+    if (!ev || ev.deletedAt || ev.isTask || ev.categoryId !== 'cat_super_halows') continue;
+    const key = `${ev.date}__${(ev.title || '').trim()}`;
+    const prev = seenHalows.get(key);
+    if (!prev) {
+      seenHalows.set(key, ev);
+      continue;
+    }
+    const prevIsFlyer = prev.id.startsWith('flyer_');
+    const curIsFlyer = ev.id.startsWith('flyer_');
+    const loser = curIsFlyer && !prevIsFlyer ? prev : ev;
+    const winner = loser === prev ? ev : prev;
+    seenHalows.set(key, winner);
+    out[loser.id] = {
+      ...loser,
+      deletedAt: nowIso,
+      googleEventId: undefined,
+      googleEventIds: undefined,
+      googleCalSynced: true,
+      updatedAt: nowIso,
+    };
+    changed = true;
+  }
+
+  return { events: out, changed };
 }
 
 // ローカルからデータストアを読み込み（写真専用ストレージとも自動連携復元）
@@ -731,6 +794,15 @@ export async function loadLocalStore(): Promise<CalendarDataStore> {
         },
       };
     }
+  }
+
+  const halowsRepair = repairMisclassifiedHalowsEvents(loadedStore.events);
+  if (halowsRepair.changed) {
+    loadedStore = {
+      ...loadedStore,
+      events: halowsRepair.events,
+    };
+    await saveLocalStore(loadedStore);
   }
 
   return loadedStore;
