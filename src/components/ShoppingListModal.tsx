@@ -454,13 +454,13 @@ export const ShoppingListModal: React.FC<ShoppingListModalProps> = ({
                 onSubmit={handleSubmitForm}
                 className="px-3 pb-3 pt-2 border-t border-emerald-100 space-y-2.5"
               >
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 min-w-0">
                   <input
                     type="text"
                     value={inputTitle}
                     onChange={(e) => setInputTitle(e.target.value)}
                     placeholder="買うものを入力（例：牛乳、卵、洗剤）"
-                    className="flex-1 px-3 py-2.5 rounded-xl border border-stone-200 bg-[#FFFBF7] font-bold text-stone-800 text-xs sm:text-sm focus:outline-none focus:border-emerald-400"
+                    className="flex-1 min-w-0 w-full px-3 py-2.5 rounded-xl border border-stone-200 bg-[#FFFBF7] font-bold text-stone-800 text-xs sm:text-sm focus:outline-none focus:border-emerald-400"
                     autoFocus
                   />
                   <button
@@ -475,14 +475,6 @@ export const ShoppingListModal: React.FC<ShoppingListModalProps> = ({
                   >
                     {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
                   </button>
-                  <button
-                    type="submit"
-                    disabled={!inputTitle.trim()}
-                    className="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-black text-xs sm:text-sm flex items-center gap-1 shadow-xs active:scale-95 transition-all shrink-0"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>追加</span>
-                  </button>
                 </div>
 
                 <div className="grid grid-cols-2 gap-1.5">
@@ -491,33 +483,33 @@ export const ShoppingListModal: React.FC<ShoppingListModalProps> = ({
                     value={inputMemo}
                     onChange={(e) => setInputMemo(e.target.value)}
                     placeholder="個数・メモ（空欄OK：例 2本）"
-                    className="w-full px-3 py-1.5 rounded-xl border border-stone-200/80 bg-stone-50/70 text-[11px] text-stone-700 focus:outline-none focus:border-emerald-300"
+                    className="min-w-0 w-full px-3 py-1.5 rounded-xl border border-stone-200/80 bg-stone-50/70 text-[11px] text-stone-700 focus:outline-none focus:border-emerald-300"
                   />
                   <input
                     type="text"
                     value={inputPlace}
                     onChange={(e) => setInputPlace(e.target.value)}
-                    placeholder="📍 場所（空欄OK：例 イオン）"
-                    className="w-full px-3 py-1.5 rounded-xl border border-stone-200/80 bg-stone-50/70 text-[11px] text-stone-700 focus:outline-none focus:border-emerald-300"
+                    placeholder="📍 場所（空欄OK：例 ハローズ）"
+                    className="min-w-0 w-full px-3 py-1.5 rounded-xl border border-stone-200/80 bg-stone-50/70 text-[11px] text-stone-700 focus:outline-none focus:border-emerald-300"
                   />
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <div className="flex items-center gap-1 bg-stone-50/80 border border-stone-200/80 rounded-xl px-2 py-1">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1 bg-stone-50/80 border border-stone-200/80 rounded-xl px-2 py-1.5 min-w-0">
                     <span className="text-[10px] font-bold text-stone-500 whitespace-nowrap">
-                      📅 買う日(任意):
+                      📅 買う日:
                     </span>
                     <input
                       type="date"
                       value={inputDate}
                       onChange={(e) => setInputDate(e.target.value)}
-                      className="bg-transparent text-[11px] font-bold text-stone-700 focus:outline-none"
+                      className="bg-transparent text-[11px] font-bold text-stone-700 focus:outline-none min-w-0"
                     />
                     {inputDate ? (
                       <button
                         type="button"
                         onClick={() => setInputDate('')}
-                        className="text-[10px] text-stone-400 hover:text-rose-500 font-bold px-1"
+                        className="text-[10px] text-stone-400 hover:text-rose-500 font-bold px-1 shrink-0"
                         title="日付なしに戻す"
                       >
                         ✕
@@ -529,6 +521,15 @@ export const ShoppingListModal: React.FC<ShoppingListModalProps> = ({
                     )}
                   </div>
                 </div>
+
+                <button
+                  type="submit"
+                  disabled={!inputTitle.trim()}
+                  className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-xs active:scale-[0.99] transition-all"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>買い物リストに登録する</span>
+                </button>
               </form>
             )}
           </div>
@@ -648,22 +649,22 @@ export const ShoppingListModal: React.FC<ShoppingListModalProps> = ({
                             className="w-full px-2.5 py-1.5 rounded-xl border border-stone-200 text-[11px]"
                           />
                         </div>
-                        <div className="flex items-center justify-between gap-2 bg-stone-50 rounded-xl px-2.5 py-1.5 border border-stone-200">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 bg-stone-50 rounded-xl px-2.5 py-1.5 border border-stone-200">
                           <span className="text-[11px] font-bold text-stone-600">
-                            📅 買う日（未指定ならGoogleタスクも日付なし）:
+                            📅 買う日:
                           </span>
-                          <div className="flex items-center gap-1">
+                          <div className="flex items-center gap-1 flex-wrap">
                             <input
                               type="date"
                               value={editDate}
                               onChange={(e) => setEditDate(e.target.value)}
-                              className="text-[11px] font-bold text-stone-700 bg-white px-2 py-0.5 rounded border border-stone-200"
+                              className="text-[11px] font-bold text-stone-700 bg-white px-2 py-0.5 rounded border border-stone-200 min-w-0"
                             />
                             {editDate && (
                               <button
                                 type="button"
                                 onClick={() => setEditDate('')}
-                                className="px-1.5 py-0.5 rounded bg-stone-200 text-stone-600 text-[10px] font-bold"
+                                className="px-1.5 py-0.5 rounded bg-stone-200 text-stone-600 text-[10px] font-bold shrink-0"
                               >
                                 日付なしにする
                               </button>
