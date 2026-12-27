@@ -873,6 +873,9 @@ export const App: React.FC = () => {
   const gcalSyncInFlightRef = useRef<boolean>(false);
   const gcalSyncPendingRef = useRef<boolean>(false);
   const mirrorFollowUpUsedRef = useRef<boolean>(false);
+  // Google同期中に「ユーザー自身がローカル操作で編集したID」だけを記録（並列のクラウド同期による更新をローカル編集と誤認しない）
+  const inFlightLocalEventIdsRef = useRef<Set<string>>(new Set());
+  const inFlightLocalShiftIdsRef = useRef<Set<string>>(new Set());
   const runSerializedCloudSyncRef = useRef<() => Promise<void>>(async () => {});
   const runSerializedGoogleSyncRef = useRef<(tasksOnly?: boolean) => Promise<void>>(async () => {});
   const gcalSyncPendingTasksOnlyRef = useRef<boolean>(false);
@@ -973,6 +976,8 @@ export const App: React.FC = () => {
     gcalSyncInFlightRef.current = true;
     gcalSyncPendingRef.current = false;
     gcalSyncPendingTasksOnlyRef.current = tasksOnly;
+    inFlightLocalEventIdsRef.current.clear();
+    inFlightLocalShiftIdsRef.current.clear();
     beginSync();
 
     try {
@@ -988,11 +993,16 @@ export const App: React.FC = () => {
       );
       const latestNow = latestStoreRef.current;
       const safeAfterGcal = mergeCalendarStores(latestNow, gcalRes.nextStore);
-      // 通信中（in-flight）にユーザーがローカルで完了・編集・削除したタスク／予定／シフトは絶対に古いGoogle応答で上書きしない
+      // 通信中（in-flight）にユーザー自身がローカルで完了・編集・削除したタスク／予定／シフトだけを保護
+      // （並列で完了したクラウドGist同期由来の更新を誤って「未同期」へ巻き戻さない！）
+      const localEditedEventIds = new Set(inFlightLocalEventIdsRef.current);
+      const localEditedShiftIds = new Set(inFlightLocalShiftIdsRef.current);
       const reconciledEvents = { ...safeAfterGcal.events };
       const reconciledShifts = { ...safeAfterGcal.shifts };
       let hasInFlightLocalEdit = false;
-      for (const [evId, curEv] of Object.entries(latestNow.events || {})) {
+      for (const evId of localEditedEventIds) {
+        const curEv = latestNow.events?.[evId];
+        if (!curEv) continue;
         const beforeEv = snapshotAtStart.events?.[evId];
         const changedDuringSync =
           !beforeEv ||
@@ -1025,7 +1035,9 @@ export const App: React.FC = () => {
           };
         }
       }
-      for (const [sId, curShift] of Object.entries(latestNow.shifts || {})) {
+      for (const sId of localEditedShiftIds) {
+        const curShift = latestNow.shifts?.[sId];
+        if (!curShift) continue;
         const beforeShift = snapshotAtStart.shifts?.[sId];
         const changedDuringSync =
           !beforeShift ||
@@ -1154,6 +1166,30 @@ export const App: React.FC = () => {
       triggerGoogleSync = false,
       googleTasksOnly = false
     ) => {
+      if (gcalSyncInFlightRef.current) {
+        const prevStore = latestStoreRef.current;
+        for (const [evId, ev] of Object.entries(nextStore.events || {})) {
+          const prevEv = prevStore.events?.[evId];
+          if (
+            !prevEv ||
+            ev.updatedAt !== prevEv.updatedAt ||
+            Boolean(ev.isCompleted) !== Boolean(prevEv.isCompleted) ||
+            Boolean(ev.deletedAt) !== Boolean(prevEv.deletedAt)
+          ) {
+            inFlightLocalEventIdsRef.current.add(evId);
+          }
+        }
+        for (const [sId, sh] of Object.entries(nextStore.shifts || {})) {
+          const prevSh = prevStore.shifts?.[sId];
+          if (
+            !prevSh ||
+            sh.updatedAt !== prevSh.updatedAt ||
+            Boolean(sh.deletedAt) !== Boolean(prevSh.deletedAt)
+          ) {
+            inFlightLocalShiftIdsRef.current.add(sId);
+          }
+        }
+      }
       const stamped: CalendarDataStore = {
         ...nextStore,
         updatedAt: new Date().toISOString(),
@@ -2337,8 +2373,12 @@ export const App: React.FC = () => {
     ): { finalStore: CalendarDataStore; hasInFlightLocalEdit: boolean } => {
       const reconciledEvents = { ...mergedStore.events };
       const reconciledShifts = { ...mergedStore.shifts };
+      const localEditedEventIds = new Set(inFlightLocalEventIdsRef.current);
+      const localEditedShiftIds = new Set(inFlightLocalShiftIdsRef.current);
       let hasInFlightLocalEdit = false;
-      for (const [evId, curEv] of Object.entries(latestNow.events || {})) {
+      for (const evId of localEditedEventIds) {
+        const curEv = latestNow.events?.[evId];
+        if (!curEv) continue;
         const beforeEv = snapshotAtStart.events?.[evId];
         const changedDuringSync =
           !beforeEv ||
@@ -2371,7 +2411,9 @@ export const App: React.FC = () => {
           };
         }
       }
-      for (const [shiftId, curShift] of Object.entries(latestNow.shifts || {})) {
+      for (const shiftId of localEditedShiftIds) {
+        const curShift = latestNow.shifts?.[shiftId];
+        if (!curShift) continue;
         const beforeShift = snapshotAtStart.shifts?.[shiftId];
         const shiftChangedDuringSync =
           !beforeShift ||
@@ -2421,6 +2463,8 @@ export const App: React.FC = () => {
           );
       gcalSyncInFlightRef.current = true;
       gcalSyncPendingTasksOnlyRef.current = tasksOnly;
+      inFlightLocalEventIdsRef.current.clear();
+      inFlightLocalShiftIdsRef.current.clear();
       beginSync();
       try {
         void saveLocalBackupSnapshot(snapshotAtStart, 'Google手動同期前', {
@@ -2662,6 +2706,20 @@ export const App: React.FC = () => {
       } else if (msg.action === 'reload-store') {
         void loadLocalStore().then((fresh) => {
           if (fresh && typeof fresh === 'object') {
+            if (gcalSyncInFlightRef.current) {
+              const prevEvs = latestStoreRef.current.events || {};
+              for (const [evId, ev] of Object.entries(fresh.events || {})) {
+                const prevEv = prevEvs[evId];
+                if (
+                  !prevEv ||
+                  ev.updatedAt !== prevEv.updatedAt ||
+                  Boolean(ev.isCompleted) !== Boolean(prevEv.isCompleted) ||
+                  Boolean(ev.deletedAt) !== Boolean(prevEv.deletedAt)
+                ) {
+                  inFlightLocalEventIdsRef.current.add(evId);
+                }
+              }
+            }
             const merged = mergeCalendarStores(latestStoreRef.current, fresh);
             latestStoreRef.current = merged;
             setStore(merged);

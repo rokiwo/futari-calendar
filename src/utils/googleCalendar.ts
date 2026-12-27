@@ -3181,7 +3181,9 @@ export async function syncWithGoogleCalendar(
           ...localDel,
           googleEventId: target.key === 'partnerA' ? undefined : localDel.googleEventId,
           googleEventIds: Object.keys(nextGIds).length > 0 ? nextGIds : undefined,
-          googleCalSynced: Object.keys(nextGIds).length === 0 ? true : false,
+          googleCalSynced: localDel.deletedAt
+            ? Object.keys(nextGIds).length === 0
+            : Object.keys(nextGIds).length > 0,
           updatedAt: idBumpIso,
         };
         totalPushed++;
@@ -3976,13 +3978,14 @@ export async function syncWithGoogleCalendar(
 
           const wasPushedNow = pushedTaskIdsNow.has(matchedLocal.id);
           const syncedForThis = isTaskSyncedForTarget(matchedLocal, tKey);
-          const hasNoUnpushedLocalEdit =
-            syncedForThis &&
-            !wasPushedNow &&
-            (lastSyncedMs === 0 || locTimeMs <= lastSyncedMs);
-          // GAS側が「Google側の方が新しい」ため上書きをスキップしたケース（wasPushedNow=true かつ remTimeMs > locTimeMs + 5秒）でも
-          // 完了・更新が永久に無視されるデッドロックを防ぎ、Google側の最新状態を確実に採用する
-          const remoteIsClearlyNewer = remTimeMs > locTimeMs + 5000;
+          const hasCompletionFlip = Boolean(matchedLocal.isCompleted) !== nextTaskCompleted;
+          // このパートナー側と既に同期済み(syncedForThis=true)かつ今プッシュしていないなら未送信のローカル編集は無いため、
+          // Google側（特にさや・ゆうと双方のGoogle ToDoアプリ）での完了チェック・編集を時刻差に関係なく即採用する
+          const hasNoUnpushedLocalEdit = syncedForThis && !wasPushedNow;
+          // GAS側が「Google側の方が新しい(+2秒超)」ため上書きをスキップしたケースでも取りこぼさないよう+1.5秒＆完了反転時は即採用
+          const remoteIsClearlyNewer =
+            remTimeMs > locTimeMs + 1500 ||
+            (wasPushedNow && hasCompletionFlip && remTimeMs >= locTimeMs);
 
           // 今まさにプッシュした直後のタスクや未同期ローカル変更があるタスクは、
           // Google側の古い/ラグのある状態で絶対に上書き戻ししない（完了直後の復活バグ防止）
@@ -3990,9 +3993,8 @@ export async function syncWithGoogleCalendar(
             hasTaskDiff &&
             (upgradedToShopping ||
               remoteIsClearlyNewer ||
-              (!wasPushedNow &&
-                syncedForThis &&
-                (remTimeMs > locTimeMs + 2000 || hasNoUnpushedLocalEdit)))
+              hasNoUnpushedLocalEdit ||
+              (!wasPushedNow && syncedForThis && remTimeMs > locTimeMs + 1500))
           ) {
             taskIds[tKey] = remTask.googleTaskId;
             if (remTask.googleTaskListId) taskListIds[tKey] = remTask.googleTaskListId;
@@ -4296,6 +4298,149 @@ export async function syncWithGoogleCalendar(
       };
       updatedWinner.googleTaskSynced = computeGlobalTaskSynced(updatedWinner, winnerMaps.syncedBy);
       nextEvents[winner.id] = updatedWinner;
+    }
+  }
+
+  // 7. 共有買い物タスクの即時双方向ミラー完了パス（片方のGoogle ToDoで完了/追加された変更を、2回目の同期を待たずこの場で即座にもう片方へ反映！）
+  if (canMirrorShoppingBoth && needsMirrorFollowUp) {
+    const mirrorTargets = activeTargets
+      .filter((t) => t.syncTasks && (t.key === 'partnerA' || t.key === 'partnerB'))
+      .map((target) => {
+        const tk: 'partnerA' | 'partnerB' = target.key === 'partnerB' ? 'partnerB' : 'partnerA';
+        const mDeletions = Object.values(nextEvents)
+          .filter((ev) => {
+            if (!ev || !ev.isTask || !ev.isShoppingItem || !ev.deletedAt) return false;
+            return Boolean(getTaskGoogleIdForTarget(ev, tk));
+          })
+          .map((ev) => ({
+            id: ev.id,
+            googleTaskId: getTaskGoogleIdForTarget(ev, tk),
+            googleTaskListId: getTaskGoogleListIdForTarget(ev, tk),
+          }));
+        const mUpserts = Object.values(nextEvents)
+          .filter((ev) => {
+            if (!ev || !ev.isTask || !ev.isShoppingItem || ev.deletedAt || ev.privateFor) return false;
+            const existingTaskId = getTaskGoogleIdForTarget(ev, tk);
+            const syncedForThisTarget = isTaskSyncedForTarget(ev, tk);
+            return !existingTaskId || !syncedForThisTarget;
+          })
+          .map((ev) => {
+            const rawTitle = (ev.title || '').trim();
+            const pushedTitle = rawTitle.startsWith('🛒') ? rawTitle : `🛒 ${rawTitle}`;
+            const baseMemo = (ev.memo || '')
+              .replace(/\n?\[PAIRCAL_SHOPPING:[^\]]*\]/g, '')
+              .replace(/\n?📍\s*[^\n]+/g, '')
+              .trim();
+            const placeLine = ev.shoppingPlace?.trim() ? `📍 ${ev.shoppingPlace.trim()}` : '';
+            const pushedMemo = [baseMemo, placeLine, SHOPPING_MEMO_TAG].filter(Boolean).join('\n');
+            const pushedDate = ev.shoppingHasDate ? ev.date : undefined;
+            return {
+              id: ev.id,
+              googleTaskId: getTaskGoogleIdForTarget(ev, tk),
+              googleTaskListId: getTaskGoogleListIdForTarget(ev, tk),
+              date: pushedDate,
+              title: pushedTitle,
+              memo: pushedMemo,
+              isCompleted: Boolean(ev.isCompleted),
+              updatedAt: ev.updatedAt,
+            };
+          });
+        return { target, tk, mDeletions, mUpserts };
+      })
+      .filter((x) => x.mDeletions.length > 0 || x.mUpserts.length > 0);
+
+    if (mirrorTargets.length > 0) {
+      let allMirrorOk = true;
+      const mirrorResults = await Promise.all(
+        mirrorTargets.map(async (mt) => {
+          const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const tid = ctrl ? globalThis.setTimeout(() => ctrl.abort(), 15_000) : null;
+          try {
+            const r = await fetch(mt.target.gasUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              signal: ctrl?.signal,
+              body: JSON.stringify({
+                action: 'sync',
+                calendarId: mt.target.calendarId,
+                pastDays: 7,
+                futureDays: 7,
+                syncTasks: true,
+                tasksOnly: true,
+                upserts: [],
+                deletions: [],
+                taskUpserts: mt.mUpserts,
+                taskDeletions: mt.mDeletions,
+              }),
+            });
+            if (!r.ok) return { ...mt, data: null as GasSyncResponse | null };
+            const d = (await r.json()) as GasSyncResponse;
+            if (!d || !d.ok || d.tasksError) return { ...mt, data: null as GasSyncResponse | null };
+            return { ...mt, data: d };
+          } catch {
+            return { ...mt, data: null as GasSyncResponse | null };
+          } finally {
+            if (tid !== null) globalThis.clearTimeout(tid);
+          }
+        })
+      );
+
+      for (const mr of mirrorResults) {
+        if (!mr.data) {
+          allMirrorOk = false;
+          continue;
+        }
+        const tk = mr.tk;
+        const otherTk = getOtherPartnerKey(tk);
+        for (const delItem of mr.mDeletions) {
+          const localDel = nextEvents[delItem.id];
+          if (!localDel) continue;
+          const { taskIds, taskListIds, syncedBy } = buildNormalizedTaskIdMaps(localDel);
+          delete taskIds[tk];
+          delete taskListIds[tk];
+          syncedBy[tk] = true;
+          const remainingIds = Object.keys(taskIds).length > 0;
+          nextEvents[delItem.id] = {
+            ...localDel,
+            googleTaskId: taskIds[otherTk] || undefined,
+            googleTaskListId: taskListIds[otherTk] || undefined,
+            googleTaskIds: remainingIds ? taskIds : undefined,
+            googleTaskListIds: Object.keys(taskListIds).length > 0 ? taskListIds : undefined,
+            googleTaskSyncedBy: syncedBy,
+            googleTaskSynced: !remainingIds,
+          };
+          totalPushed++;
+        }
+        const pushedMap = mr.data.pushedTaskMapping || {};
+        for (const [paircalId, taskRef] of Object.entries(pushedMap)) {
+          const localTask = nextEvents[paircalId];
+          if (!localTask || localTask.deletedAt || !taskRef?.googleTaskId) continue;
+          const { taskIds, taskListIds, syncedBy } = buildNormalizedTaskIdMaps(localTask);
+          taskIds[tk] = taskRef.googleTaskId;
+          if (taskRef.googleTaskListId) taskListIds[tk] = taskRef.googleTaskListId;
+          syncedBy[tk] = true;
+          const globalSynced = computeGlobalTaskSynced(localTask, syncedBy);
+          nextEvents[paircalId] = {
+            ...localTask,
+            googleTaskSynced: globalSynced,
+            googleTaskSyncedBy: syncedBy,
+            googleTaskId: taskIds.partnerA || taskIds.partnerB || taskRef.googleTaskId,
+            googleTaskListId:
+              taskListIds.partnerA ||
+              taskListIds.partnerB ||
+              taskRef.googleTaskListId ||
+              localTask.googleTaskListId,
+            googleTaskIds: taskIds,
+            googleTaskListIds: Object.keys(taskListIds).length > 0 ? taskListIds : undefined,
+          };
+          totalPushed++;
+        }
+      }
+      if (allMirrorOk) {
+        needsMirrorFollowUp = false;
+      }
+    } else {
+      needsMirrorFollowUp = false;
     }
   }
 

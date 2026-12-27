@@ -358,10 +358,28 @@ export function mergeCalendarStores(
       !primary.googleTaskId &&
       (!primary.googleTaskIds || Object.keys(primary.googleTaskIds).length === 0);
 
+    const primaryRemovedStaleCalTarget =
+      !primary.deletedAt &&
+      primary.googleCalSynced === true &&
+      Boolean(primary.googleEventIds && Object.keys(primary.googleEventIds).length > 0) &&
+      toTimeMs(primary.updatedAt) > toTimeMs(secondary.updatedAt);
+
+    const secondaryCalIdsFiltered: Record<string, string | undefined> =
+      !primaryClearedCalIds && secondary.googleEventIds
+        ? { ...secondary.googleEventIds }
+        : {};
+    if (primaryRemovedStaleCalTarget) {
+      if (primary.notifyTarget === 'partnerA' && !primary.googleEventIds?.partnerB) {
+        delete secondaryCalIdsFiltered.partnerB;
+      } else if (primary.notifyTarget === 'partnerB' && !primary.googleEventIds?.partnerA) {
+        delete secondaryCalIdsFiltered.partnerA;
+      }
+    }
+
     const mergedGEventIds =
       primary.googleEventIds || (!primaryClearedCalIds && secondary.googleEventIds)
         ? {
-            ...(!primaryClearedCalIds ? secondary.googleEventIds || {} : {}),
+            ...secondaryCalIdsFiltered,
             ...(primary.googleEventIds || {}),
           }
         : undefined;
