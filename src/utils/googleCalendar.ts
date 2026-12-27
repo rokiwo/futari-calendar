@@ -1333,39 +1333,66 @@ function fetchAllGoogleTasksMap_(taskLists) {
   var byGoogleTaskId = {};
   var byPairCalId = {};
   var lists = Array.isArray(taskLists) ? taskLists : [];
-  // ⚡ 高速化：未完了タスクは全件取得しつつ、過去の完了済みタスクは直近3日分のみ取得（過去の完了履歴の大量ページ送りを防止）
-  var completedMinIso = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+  // ⚠️ 重要：Google Tasks API は completedMin を渡すと未完了(needsAction)タスクが全件除外される仕様のため、
+  // ①未完了タスク(completedMinなし) と ②直近14日間の完了済みタスク(completedMinあり) を必ず別クエリで取得して統合する
+  var completedMinIso = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
+
+  function addTaskEntry_(t, listId, listTitle) {
+    if (!t || !t.id || t.deleted) return;
+    if (byGoogleTaskId[t.id]) return;
+    var entry = { task: t, listId: listId, listTitle: listTitle || '' };
+    items.push(entry);
+    byGoogleTaskId[t.id] = entry;
+    var notes = t.notes || '';
+    var m = notes.match(/\\[PAIRCAL_ID:([^\\]]+)\\]/);
+    if (m && m[1]) {
+      byPairCalId[m[1]] = entry;
+    }
+  }
 
   for (var li = 0; li < lists.length; li++) {
     var listId = lists[li] && lists[li].id ? lists[li].id : '';
     if (!listId) continue;
-    var pageToken = null;
+    var listTitle = (lists[li] && lists[li].title) ? lists[li].title : '';
+
+    // ① 未完了タスクを全件取得（completedMin を絶対に付けない）
+    var openPageToken = null;
     do {
-      var opts = {
+      var openOpts = {
+        showCompleted: false,
+        showHidden: false,
+        maxResults: 100
+      };
+      if (openPageToken) {
+        openOpts.pageToken = openPageToken;
+      }
+      var openRes = Tasks.Tasks.list(listId, openOpts);
+      var openItems = (openRes && openRes.items) ? openRes.items : [];
+      for (var oi = 0; oi < openItems.length; oi++) {
+        addTaskEntry_(openItems[oi], listId, listTitle);
+      }
+      openPageToken = openRes && openRes.nextPageToken ? openRes.nextPageToken : null;
+    } while (openPageToken);
+
+    // ② 直近14日間の完了済みタスクを取得（スマホ側でチェックした完了状態を反映するため）
+    var donePageToken = null;
+    do {
+      var doneOpts = {
         showCompleted: true,
         showHidden: true,
         completedMin: completedMinIso,
         maxResults: 100
       };
-      if (pageToken) {
-        opts.pageToken = pageToken;
+      if (donePageToken) {
+        doneOpts.pageToken = donePageToken;
       }
-      var res = Tasks.Tasks.list(listId, opts);
-      var listItems = (res && res.items) ? res.items : [];
-      for (var ti = 0; ti < listItems.length; ti++) {
-        var t = listItems[ti];
-        if (!t || !t.id || t.deleted) continue;
-        var entry = { task: t, listId: listId, listTitle: (lists[li] && lists[li].title) ? lists[li].title : '' };
-        items.push(entry);
-        byGoogleTaskId[t.id] = entry;
-        var notes = t.notes || '';
-        var m = notes.match(/\\[PAIRCAL_ID:([^\\]]+)\\]/);
-        if (m && m[1]) {
-          byPairCalId[m[1]] = entry;
-        }
+      var doneRes = Tasks.Tasks.list(listId, doneOpts);
+      var doneItems = (doneRes && doneRes.items) ? doneRes.items : [];
+      for (var di = 0; di < doneItems.length; di++) {
+        addTaskEntry_(doneItems[di], listId, listTitle);
       }
-      pageToken = res && res.nextPageToken ? res.nextPageToken : null;
-    } while (pageToken);
+      donePageToken = doneRes && doneRes.nextPageToken ? doneRes.nextPageToken : null;
+    } while (donePageToken);
   }
 
   return {
@@ -4113,14 +4140,18 @@ export async function syncWithGoogleCalendar(
         }
       }
 
-      // Google Tasks 側で完全削除されたタスクをペアカレ側でも論理削除する（エラー時はスキップ＋大量誤削除ガード）
+      // Google Tasks 側で完全削除されたタスクをペアカレ側でも論理削除する（エラー時はスキップ＋共有買い物リスト＆誤全消し完全ガード）
       if (!data.tasksError) {
+        const activeRemoteTaskCount = remoteTasks.filter((t) => !t.isCompleted).length;
         let totalSyncedTasks = 0;
         const taskDeleteCandidates: string[] = [];
         for (const [evId, localEv] of Object.entries(nextEvents)) {
           if (!localEv || localEv.deletedAt || !localEv.isTask) continue;
-          // 完了済みタスクはGAS側で直近3日分のみ取得（高速化）するため、応答に含まれなくても自動削除せず履歴を残す
+          // 完了済みタスクはGAS側で直近分のみ取得するため、応答に含まれなくても自動削除せず履歴を残す
           if (localEv.isCompleted) continue;
+          // 🛡️ 共有買い物リストは片側GASの未取得・API仕様差で連鎖全消滅するリスクを防ぐため、自動削除の対象に絶対しない
+          // （あしあと内の✕削除は taskDeletions 経由で両端末から正常に削除され、Googleタスクでのチェック完了も正常に同期される）
+          if (localEv.isShoppingItem) continue;
           if (!shouldSyncTaskWithTarget(localEv, target.key, target.defaultCreator)) continue;
           const existingTaskId = getTaskGoogleIdForTarget(localEv, tKey);
           if (!isTaskSyncedForTarget(localEv, tKey) || !existingTaskId) continue;
@@ -4129,14 +4160,18 @@ export async function syncWithGoogleCalendar(
             taskDeleteCandidates.push(evId);
           }
         }
+        // 未完了タスクが0件しか返らない場合（旧GASの completedMin フィルタ不具合等）や、2件以上かつ半数以上が一斉消失する場合は誤削除とみなして完全中止
         const abortTaskMassDelete =
-          taskDeleteCandidates.length >= 5 &&
-          (seenGoogleTaskIds.size === 0 ||
-            taskDeleteCandidates.length / Math.max(1, totalSyncedTasks) >= 0.6);
+          activeRemoteTaskCount === 0 ||
+          (taskDeleteCandidates.length >= 2 &&
+            (seenGoogleTaskIds.size === 0 ||
+              taskDeleteCandidates.length / Math.max(1, totalSyncedTasks) >= 0.5));
         if (abortTaskMassDelete) {
-          console.warn(
-            `[PairCal] Aborted suspicious mass task deletion on ${target.key}: ${taskDeleteCandidates.length}/${totalSyncedTasks}`
-          );
+          if (taskDeleteCandidates.length > 0) {
+            console.warn(
+              `[PairCal] Aborted suspicious task deletion on ${target.key}: ${taskDeleteCandidates.length}/${totalSyncedTasks} (activeRemote=${activeRemoteTaskCount})`
+            );
+          }
         } else {
           for (const evId of taskDeleteCandidates) {
             const localEv = nextEvents[evId];

@@ -886,8 +886,17 @@ export async function createNewSecretGist(
   return data.id as string;
 }
 
-// 2つのクラウド用ストア間に実質的な差分があるか比較（差分なし時の無駄なGist上書き・タイムマシン圧迫を完全防止）
+// 2つのクラウド用ストア間に実質的な差分があるか比較（差分なし時の無駄なGist上書き・3秒連打ループ・タイムマシン圧迫を完全防止）
 function stableCloudDigest(store: CalendarDataStore): string {
+  const rawMeta = store.metadata || ({} as CalendarDataStore['metadata']);
+  const rawGcal = rawMeta.googleCalendarSyncConfig;
+  const normalizedGcal = rawGcal
+    ? {
+        ...rawGcal,
+        lastGoogleSyncedAt: undefined,
+        updatedAt: undefined,
+      }
+    : undefined;
   const normalized = {
     shifts: store.shifts || {},
     events: store.events || {},
@@ -897,8 +906,11 @@ function stableCloudDigest(store: CalendarDataStore): string {
     categories: store.categories || [],
     categoriesUpdatedAt: store.categoriesUpdatedAt || '',
     metadata: {
-      ...(store.metadata || {}),
+      ...rawMeta,
+      lastSyncedAt: undefined,
+      updatedAt: undefined,
       welcomeImageConfig: undefined,
+      googleCalendarSyncConfig: normalizedGcal,
     },
   };
   const sortKeys = (val: unknown): unknown => {
